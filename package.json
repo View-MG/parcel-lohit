@@ -1,0 +1,15 @@
+{
+  "name": "parcel-lohit",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "pnpm --dir backend run dev",
+    "dev:frontend": "pnpm --dir frontend run dev",
+    "build": "pnpm --dir backend run build && pnpm --dir frontend run build",
+    "typecheck": "pnpm --dir backend run typecheck && pnpm --dir frontend run typecheck"
+  },
+  "packageManager": "pnpm@10.10.0+sha512.d615db246fe70f25dcfea6d8d73dee782ce23e2245e3c4f6f888249fb568149318637dca73c2c5c8ef2a4ca0d5657fb9567188bfab47f566d1ee6ce987815c39"
+}
