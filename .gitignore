@@ -8,6 +8,16 @@ dist/
 **/dist/
 build/
 coverage/
+*.tsbuildinfo
+
+# Tool caches
+.vite/
+**/.vite/
+.cache/
+**/.cache/
+.turbo/
+.parcel-cache/
+.eslintcache
 
 # Environment and secrets
 .env
