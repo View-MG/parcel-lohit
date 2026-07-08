@@ -30,6 +30,7 @@ import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatDateTime } from "../utils/format";
 import { getDisplayImageUrl } from "../utils/image";
+import { displayBorrowStatus } from "../utils/inventory";
 import {
   emptyBorrowForm,
   todayDateValue,
@@ -44,7 +45,7 @@ interface BorrowPageProps {
 type ViewMode = "assets" | "history";
 type InventoryImageFilter = "ทั้งหมด" | "มีรูป" | "ไม่มีรูป";
 
-const unavailableConditions = new Set(["ชำรุด", "สูญหาย"]);
+const borrowableCondition = "ปกติ";
 const inventoryHasImage = (item: InventoryItem) => item.imageUrl.trim().length > 0;
 
 export const BorrowPage = ({ notify }: BorrowPageProps) => {
@@ -246,7 +247,7 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
   };
 
   const borrowUnavailableReason = (item: InventoryItem) => {
-    if (unavailableConditions.has(item.condition)) return `สภาพ ${item.condition} ไม่สามารถยืมได้`;
+    if (item.condition !== borrowableCondition) return `สภาพ ${item.condition} ไม่สามารถยืมได้`;
     if (item.borrowStatus !== "พร้อมใช้") return `พัสดุอยู่ในสถานะ ${item.borrowStatus}`;
     return "";
   };
@@ -435,7 +436,7 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                         {item.itemName}
                       </h2>
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <StatusBadge type="inventoryBorrow" value={item.borrowStatus} />
+                        <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(item)} />
                         <StatusBadge type="condition" value={item.condition} />
                       </div>
                     </div>

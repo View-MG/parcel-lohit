@@ -1,8 +1,8 @@
 import type {
   BorrowRequestStatus,
-  InventoryBorrowStatus,
   InventoryCondition
 } from "../api/types";
+import type { BorrowStatusDisplay } from "../utils/inventory";
 
 const conditionClasses: Record<InventoryCondition, string> = {
   ปกติ: "bg-emerald-50 text-emerald-800 ring-emerald-200",
@@ -11,10 +11,11 @@ const conditionClasses: Record<InventoryCondition, string> = {
   สูญหาย: "bg-zinc-100 text-zinc-800 ring-zinc-300"
 };
 
-const inventoryBorrowClasses: Record<InventoryBorrowStatus, string> = {
+const inventoryBorrowClasses: Record<BorrowStatusDisplay, string> = {
   พร้อมใช้: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   รออนุมัติ: "bg-amber-50 text-amber-900 ring-amber-200",
-  ถูกยืม: "bg-red-50 text-red-800 ring-red-200"
+  ถูกยืม: "bg-red-50 text-red-800 ring-red-200",
+  ไม่พร้อมใช้งาน: "bg-zinc-100 text-zinc-700 ring-zinc-300"
 };
 
 const requestClasses: Record<BorrowRequestStatus, string> = {
@@ -26,7 +27,7 @@ const requestClasses: Record<BorrowRequestStatus, string> = {
 
 type BadgeProps =
   | { value: InventoryCondition; type: "condition" }
-  | { value: InventoryBorrowStatus; type: "inventoryBorrow" }
+  | { value: BorrowStatusDisplay; type: "inventoryBorrow" }
   | { value: BorrowRequestStatus; type: "borrowRequest" };
 
 export const StatusBadge = ({ value, type }: BadgeProps) => {
@@ -34,7 +35,7 @@ export const StatusBadge = ({ value, type }: BadgeProps) => {
     type === "condition"
       ? conditionClasses[value as InventoryCondition]
       : type === "inventoryBorrow"
-        ? inventoryBorrowClasses[value as InventoryBorrowStatus]
+        ? inventoryBorrowClasses[value as BorrowStatusDisplay]
         : requestClasses[value as BorrowRequestStatus];
 
   return (

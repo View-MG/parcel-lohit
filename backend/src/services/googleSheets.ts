@@ -17,7 +17,7 @@ import { HttpError } from "../utils/http";
 import { getGoogleAuth } from "./googleAuth";
 
 const api = () => google.sheets({ version: "v4", auth: getGoogleAuth() });
-const unavailableConditions = new Set(["ชำรุด", "สูญหาย"]);
+const borrowableCondition = "ปกติ";
 
 let mutationQueue = Promise.resolve();
 
@@ -454,7 +454,7 @@ export const createBorrowRequest = async (input: BorrowInput): Promise<BorrowAct
     if (inventoryMatch.item.borrowStatus !== "พร้อมใช้") {
       throw new HttpError(409, `พัสดุชิ้นนี้อยู่ในสถานะ ${inventoryMatch.item.borrowStatus}`);
     }
-    if (unavailableConditions.has(inventoryMatch.item.condition)) {
+    if (inventoryMatch.item.condition !== borrowableCondition) {
       throw new HttpError(409, `พัสดุสภาพ ${inventoryMatch.item.condition} ไม่สามารถยืมได้`);
     }
 
@@ -530,7 +530,7 @@ const transitionBorrow = async (
       if (inventoryMatch.item.borrowStatus !== "รออนุมัติ") {
         throw new HttpError(409, "สถานะพัสดุไม่สอดคล้องกับคำขอ กรุณาโหลดข้อมูลใหม่");
       }
-      if (unavailableConditions.has(inventoryMatch.item.condition)) {
+      if (inventoryMatch.item.condition !== borrowableCondition) {
         throw new HttpError(
           409,
           `พัสดุถูกเปลี่ยนเป็นสภาพ ${inventoryMatch.item.condition} จึงไม่สามารถอนุมัติได้`

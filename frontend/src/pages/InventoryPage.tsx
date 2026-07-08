@@ -28,6 +28,7 @@ import { FilterChip } from "../components/FilterChip";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { compressImage, getDisplayImageUrl, validateImageSelection } from "../utils/image";
+import { displayBorrowStatus } from "../utils/inventory";
 import { formatDate } from "../utils/format";
 import {
   emptyInventoryForm,
@@ -466,7 +467,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                     <p className="break-all text-xs font-semibold text-slate-500">{item.assetNumber}</p>
                     <h3 className="mt-2 break-words text-base font-bold text-slate-950">{item.itemName}</h3>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <StatusBadge type="inventoryBorrow" value={item.borrowStatus} />
+                      <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(item)} />
                       <StatusBadge type="condition" value={item.condition} />
                     </div>
                     {item.note ? (
@@ -549,7 +550,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-slate-500">สถานะการยืม</span>
-                  <StatusBadge type="inventoryBorrow" value={detailTarget.borrowStatus} />
+                  <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(detailTarget)} />
                 </div>
                 {detailTarget.currentBorrower ? (
                   <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
