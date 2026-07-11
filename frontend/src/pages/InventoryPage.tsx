@@ -510,6 +510,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                     <h3 className="mt-2 break-words text-base font-bold text-slate-950">{item.itemName}</h3>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(item)} />
+                      <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(item)} />
                       <StatusBadge type="condition" value={item.condition} />
                     </div>
                     {item.note ? (
@@ -592,6 +593,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-slate-500">สถานะการยืม</span>
+                  <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(detailTarget)} />
                   <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(detailTarget)} />
                 </div>
                 {detailTarget.currentBorrower ? (
