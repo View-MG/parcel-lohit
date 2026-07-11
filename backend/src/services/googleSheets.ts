@@ -342,12 +342,6 @@ export const createInventoryItem = async (input: InventoryInput): Promise<Invent
     await ensureSheet(client, sheets.inventory);
     const existing = await fetchInventory(client);
 
-    if (existing.some(({ item }) => item.assetNumber === input.assetNumber)) {
-      throw new HttpError(409, "หมายเลขพัสดุนี้มีอยู่แล้ว", {
-        assetNumber: "หมายเลขพัสดุนี้มีอยู่แล้ว"
-      });
-    }
-
     const item: InventoryItem = {
       id: randomUUID(),
       sequence: nextSequence(existing.map(({ item }) => item)),
@@ -382,15 +376,6 @@ export const updateInventoryItem = async (
     const existing = await fetchInventory(client);
     const match = findRow(existing, id);
     if (!match) throw new HttpError(404, "ไม่พบพัสดุ");
-
-    if (
-      input.assetNumber &&
-      existing.some(({ item }) => item.id !== id && item.assetNumber === input.assetNumber)
-    ) {
-      throw new HttpError(409, "หมายเลขพัสดุนี้มีอยู่แล้ว", {
-        assetNumber: "หมายเลขพัสดุนี้มีอยู่แล้ว"
-      });
-    }
 
     const item: InventoryItem = { ...match.item, ...input };
 
