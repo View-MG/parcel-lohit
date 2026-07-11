@@ -2,9 +2,18 @@ import { Readable } from "node:stream";
 import { google } from "googleapis";
 import { env } from "../config/env";
 import { HttpError } from "../utils/http";
-import { getGoogleAuth } from "./googleAuth";
+import { getDriveOAuthClient } from "./googleAuth";
 
-const driveApi = () => google.drive({ version: "v3", auth: getGoogleAuth() });
+const driveApi = () => {
+  const auth = getDriveOAuthClient();
+  if (!auth) {
+    throw new HttpError(
+      500,
+      "ยังไม่ได้ตั้งค่า OAuth สำหรับ Google Drive (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET / GOOGLE_OAUTH_REFRESH_TOKEN)"
+    );
+  }
+  return google.drive({ version: "v3", auth });
+};
 
 export interface UploadedFile {
   fileId: string;

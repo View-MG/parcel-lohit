@@ -102,6 +102,35 @@
 
 ห้าม commit ไฟล์ `credentials.json` ขึ้น repository
 
+### OAuth สำหรับอัปโหลดรูปเข้า Google Drive ส่วนตัว
+
+Service Account **ไม่มีพื้นที่เก็บไฟล์ (storage quota) ของตัวเอง** ถ้าให้ Service Account เป็นเจ้าของไฟล์ที่อัปโหลด จะได้ error `storageQuotaExceeded` (403) เสมอ ทางแก้ที่ Google แนะนำคือ Shared Drive หรือ domain-wide delegation ซึ่ง**ต้องใช้ Google Workspace** ใช้กับ Drive ส่วนตัวไม่ได้
+
+สำหรับ Drive ส่วนตัว จึงต้องอัปโหลด **ในนามบัญชีจริงของคุณผ่าน OAuth2** ไฟล์จะเป็นของคุณและใช้พื้นที่ 15GB ของบัญชีคุณ (Google Sheets ยังใช้ Service Account เหมือนเดิม)
+
+วิธีเตรียมค่า OAuth (ทำครั้งเดียว):
+
+1. ใน Google Cloud Console เปิด **APIs & Services → OAuth consent screen** ตั้งค่าเป็น `External` และเพิ่มบัญชี Google ของคุณใน `Test users`
+2. ไปที่ **APIs & Services → Credentials → Create Credentials → OAuth client ID**
+3. เลือก Application type เป็น **Desktop app** แล้วสร้าง
+4. คัดลอก **Client ID** และ **Client secret** ไปใส่ใน `backend/.env`:
+   ```env
+   GOOGLE_OAUTH_CLIENT_ID=xxxx.apps.googleusercontent.com
+   GOOGLE_OAUTH_CLIENT_SECRET=xxxx
+   ```
+5. รันสคริปต์เพื่อขอ refresh token:
+   ```powershell
+   pnpm --filter backend get-refresh-token
+   ```
+6. เปิดลิงก์ที่ปรากฏใน terminal → ล็อกอินด้วยบัญชี Google **เจ้าของ Drive** → กด Allow
+7. คัดลอกค่า `GOOGLE_OAUTH_REFRESH_TOKEN=...` ที่สคริปต์พิมพ์ออกมา ไปใส่ใน `backend/.env`
+
+หมายเหตุ:
+
+- refresh token ใช้ได้ระยะยาว ตราบที่ OAuth consent screen ยังอยู่สถานะ `Testing`/`In production` และไม่ได้ถอนสิทธิ์แอป
+- ถ้าสคริปต์ไม่คืน refresh token ให้ไปถอนสิทธิ์แอปที่ https://myaccount.google.com/permissions แล้วรันใหม่ (สคริปต์บังคับ `prompt=consent` เพื่อกันปัญหานี้อยู่แล้ว)
+- folder ปลายทาง (`DRIVE_FOLDER_ID`) ควรเป็นโฟลเดอร์ในบัญชีเดียวกับที่ล็อกอิน OAuth
+
 ## ตั้งค่า Environment
 
 ถ้ายังไม่มีไฟล์ `.env` ให้สร้างจากไฟล์ตัวอย่าง:
@@ -121,6 +150,9 @@ CORS_ORIGIN=http://localhost:5173
 SPREADSHEET_ID=your_google_spreadsheet_id
 DRIVE_FOLDER_ID=your_google_drive_folder_id
 GOOGLE_CREDENTIALS_PATH=credentials.json
+GOOGLE_OAUTH_CLIENT_ID=your_oauth_client_id
+GOOGLE_OAUTH_CLIENT_SECRET=your_oauth_client_secret
+GOOGLE_OAUTH_REFRESH_TOKEN=your_oauth_refresh_token
 ```
 
 คำอธิบาย:
@@ -129,7 +161,8 @@ GOOGLE_CREDENTIALS_PATH=credentials.json
 - `CORS_ORIGIN`: URL ของ frontend แบบตรงตัว ห้ามมี `/` ปิดท้าย
 - `SPREADSHEET_ID`: ค่าระหว่าง `/d/` กับ `/edit` จาก URL ของ Google Sheet
 - `DRIVE_FOLDER_ID`: ค่าหลัง `/folders/` จาก URL ของ Google Drive folder
-- `GOOGLE_CREDENTIALS_PATH`: path ไปยัง Service Account key
+- `GOOGLE_CREDENTIALS_PATH`: path ไปยัง Service Account key (ใช้กับ Google Sheets)
+- `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` / `GOOGLE_OAUTH_REFRESH_TOKEN`: ค่าสำหรับอัปโหลดรูปเข้า Google Drive ส่วนตัว ดูวิธีขอค่าที่หัวข้อ [OAuth สำหรับอัปโหลดรูปเข้า Google Drive ส่วนตัว](#oauth-สำหรับอัปโหลดรูปเข้า-google-drive-ส่วนตัว)
 
 ตัวอย่าง Google Sheet URL:
 
@@ -284,6 +317,9 @@ CORS_ORIGIN=https://your-frontend-url
 SPREADSHEET_ID=your_google_spreadsheet_id
 DRIVE_FOLDER_ID=your_google_drive_folder_id
 GOOGLE_CREDENTIALS_PATH=/etc/secrets/credentials.json
+GOOGLE_OAUTH_CLIENT_ID=your_oauth_client_id
+GOOGLE_OAUTH_CLIENT_SECRET=your_oauth_client_secret
+GOOGLE_OAUTH_REFRESH_TOKEN=your_oauth_refresh_token
 ```
 
 เพิ่ม Secret File:
@@ -387,6 +423,14 @@ POST /api/upload
 - Google Drive file ยังไม่ถูกลบ
 - Service Account หรือ public viewer มีสิทธิ์เข้าถึงรูป
 - เปิดหน้าเว็บผ่าน URL ที่ถูกต้อง เช่น `http://localhost:5173`
+
+### อัปโหลดรูปไม่ได้ / error `storageQuotaExceeded` (403)
+
+เกิดจากพยายามอัปโหลดในนาม Service Account ซึ่งไม่มีพื้นที่เก็บไฟล์ ตรวจว่า:
+
+- ตั้งค่า `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN` ครบ
+- refresh token ยังไม่หมดอายุหรือไม่ได้ถูกถอนสิทธิ์ (ขอใหม่ด้วย `pnpm --filter backend get-refresh-token`)
+- บัญชีที่ล็อกอิน OAuth เข้าถึง `DRIVE_FOLDER_ID` ได้ และบัญชียังมีพื้นที่ Drive เหลือ
 
 ### เพิ่มหรือแก้ไขพัสดุไม่ได้
 
