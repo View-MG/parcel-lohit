@@ -5,6 +5,7 @@ import {
 } from "../api/types";
 
 export interface InventoryFormState {
+  isEquipment: boolean;
   assetNumber: string;
   itemName: string;
   condition: InventoryCondition;
@@ -17,8 +18,6 @@ export interface BorrowFormState {
   dueDate: string;
   note: string;
 }
-
-const assetNumberPattern = /^อบจ\s?\d-\d{2}-\d{2}-\d{3}-\d{2}$/;
 
 const isHttpUrl = (value: string) => {
   try {
@@ -38,6 +37,7 @@ export const todayDateValue = () => {
 };
 
 export const emptyInventoryForm: InventoryFormState = {
+  isEquipment: true,
   assetNumber: "",
   itemName: "",
   condition: inventoryConditions[0],
@@ -55,9 +55,7 @@ export const validateInventoryForm = (form: InventoryFormState): FieldErrors => 
   const errors: FieldErrors = {};
 
   if (!form.assetNumber.trim()) {
-    errors.assetNumber = "กรุณากรอกหมายเลขพัสดุ";
-  } else if (!assetNumberPattern.test(form.assetNumber.trim())) {
-    errors.assetNumber = "รูปแบบต้องเป็น อบจ 0-00-00-000-00";
+    errors.assetNumber = form.isEquipment ? "กรุณากรอกหมายเลขพัสดุ" : "กรุณาเลือกประเภท";
   }
 
   if (!form.itemName.trim()) errors.itemName = "กรุณากรอกรายการ";

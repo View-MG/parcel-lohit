@@ -14,10 +14,10 @@ import {
 import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api/client";
 import {
-  inventoryBorrowStatuses,
+  inventoryCategories,
   inventoryConditions,
   type FieldErrors,
-  type InventoryBorrowStatus,
+  type InventoryCategory,
   type InventoryCondition,
   type InventoryItem,
   type InventoryPayload
@@ -28,7 +28,11 @@ import { FilterChip } from "../components/FilterChip";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { compressImage, getDisplayImageUrl, validateImageSelection } from "../utils/image";
-import { displayBorrowStatus } from "../utils/inventory";
+import {
+  borrowStatusFilters,
+  displayBorrowStatus,
+  type BorrowStatusDisplay
+} from "../utils/inventory";
 import { formatDate } from "../utils/format";
 import {
   emptyInventoryForm,
@@ -54,7 +58,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
   const [detailTarget, setDetailTarget] = useState<InventoryItem | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<InventoryBorrowStatus | "ทั้งหมด">("ทั้งหมด");
+  const [statusFilter, setStatusFilter] = useState<BorrowStatusDisplay | "ทั้งหมด">("ทั้งหมด");
   const [imageFilter, setImageFilter] = useState<InventoryImageFilter>("ทั้งหมด");
   const [form, setForm] = useState<InventoryFormState>(emptyInventoryForm);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -91,7 +95,8 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
         !keyword ||
         item.itemName.toLowerCase().includes(keyword) ||
         item.assetNumber.toLowerCase().includes(keyword);
-      const matchesStatus = statusFilter === "ทั้งหมด" || item.borrowStatus === statusFilter;
+      const matchesStatus =
+        statusFilter === "ทั้งหมด" || displayBorrowStatus(item) === statusFilter;
       const matchesImage =
         imageFilter === "ทั้งหมด" ||
         (imageFilter === "มีรูป" ? inventoryHasImage(item) : !inventoryHasImage(item));
@@ -99,15 +104,17 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
     });
   }, [imageFilter, items, search, statusFilter]);
 
-  const statusFilterCounts = useMemo(
-    () => ({
+  const statusFilterCounts = useMemo(() => {
+    const counts: Record<BorrowStatusDisplay | "ทั้งหมด", number> = {
       ทั้งหมด: items.length,
-      พร้อมใช้: items.filter((item) => item.borrowStatus === "พร้อมใช้").length,
-      รออนุมัติ: items.filter((item) => item.borrowStatus === "รออนุมัติ").length,
-      ถูกยืม: items.filter((item) => item.borrowStatus === "ถูกยืม").length
-    }),
-    [items]
-  );
+      พร้อมใช้: 0,
+      รออนุมัติ: 0,
+      ถูกยืม: 0,
+      ไม่พร้อมใช้งาน: 0
+    };
+    for (const item of items) counts[displayBorrowStatus(item)] += 1;
+    return counts;
+  }, [items]);
 
   const imageFilterCounts = useMemo(
     () => ({
@@ -125,6 +132,16 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
     setErrors((current) => ({ ...current, [field]: "" }));
   };
 
+  // ติ๊ก = ครุภัณฑ์ (กรอกเลข อบจ.), ไม่ติ๊ก = อื่นๆ (เลือกประเภทจาก dropdown)
+  const handleEquipmentToggle = (isEquipment: boolean) => {
+    setForm((current) => ({
+      ...current,
+      isEquipment,
+      assetNumber: isEquipment ? "" : inventoryCategories[0]
+    }));
+    setErrors((current) => ({ ...current, assetNumber: "" }));
+  };
+
   const resetForm = () => {
     setForm(emptyInventoryForm);
     setErrors({});
@@ -137,6 +154,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
   const startEdit = (item: InventoryItem) => {
     setEditingId(item.id);
     setForm({
+      isEquipment: !inventoryCategories.includes(item.assetNumber as InventoryCategory),
       assetNumber: item.assetNumber,
       itemName: item.itemName,
       condition: item.condition,
@@ -262,16 +280,40 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
         </div>
 
         <form className="grid gap-4" onSubmit={handleSubmit}>
-          <label className="grid gap-1.5">
-            <span className="field-label">หมายเลขพัสดุ</span>
-            <input
-              className="field-input"
-              value={form.assetNumber}
-              onChange={(event) => updateField("assetNumber", event.target.value)}
-              placeholder="อบจ 7-01-02-001-00"
-            />
+          <div className="grid gap-1.5">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-sky-700"
+                checked={form.isEquipment}
+                onChange={(event) => handleEquipmentToggle(event.target.checked)}
+              />
+              <span className="field-label">เป็นครุภัณฑ์ (กรอกเลข อบจ.)</span>
+            </label>
+
+            <span className="field-label">{form.isEquipment ? "หมายเลขพัสดุ" : "ประเภท"}</span>
+            {form.isEquipment ? (
+              <input
+                className="field-input"
+                value={form.assetNumber}
+                onChange={(event) => updateField("assetNumber", event.target.value)}
+                placeholder="อบจ 7-01-02-001-00"
+              />
+            ) : (
+              <select
+                className="field-input"
+                value={form.assetNumber}
+                onChange={(event) => updateField("assetNumber", event.target.value)}
+              >
+                {inventoryCategories.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            )}
             {errors.assetNumber ? <span className="field-error">{errors.assetNumber}</span> : null}
-          </label>
+          </div>
 
           <label className="grid gap-1.5">
             <span className="field-label">รายการ</span>
@@ -401,7 +443,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
             >
               ทั้งหมด
             </FilterChip>
-            {inventoryBorrowStatuses.map((status) => (
+            {borrowStatusFilters.map((status) => (
               <FilterChip
                 key={status}
                 active={statusFilter === status}
