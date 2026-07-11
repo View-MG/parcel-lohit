@@ -6,7 +6,6 @@ import {
   type InventoryInput
 } from "./types";
 
-const assetNumberPattern = /^อบจ\s?\d-\d{2}-\d{2}-\d{3}-\d{2}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 type ParseResult<T> =
@@ -67,11 +66,7 @@ export const parseInventoryInput = (
   if (assetNumber !== undefined || !options.partial) {
     const text = toText(assetNumber);
     if (!text) errors.assetNumber = "กรุณากรอกหมายเลขพัสดุ";
-    else if (!assetNumberPattern.test(text)) {
-      errors.assetNumber = "รูปแบบต้องเป็น อบจ 0-00-00-000-00";
-    } else {
-      value.assetNumber = text;
-    }
+    else value.assetNumber = text;
   }
 
   const itemName = readValue(payload, ["itemName", "รายการ"]);

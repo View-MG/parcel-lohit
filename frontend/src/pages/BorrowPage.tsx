@@ -34,11 +34,6 @@ import {
   type BorrowStatusDisplay
 } from "../utils/inventory";
 import {
-  borrowStatusFilters,
-  displayBorrowStatus,
-  type BorrowStatusDisplay
-} from "../utils/inventory";
-import {
   emptyBorrowForm,
   todayDateValue,
   validateBorrowForm,
