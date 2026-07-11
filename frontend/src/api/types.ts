@@ -1,6 +1,18 @@
 export const inventoryConditions = ["ปกติ", "เก่า", "ชำรุด", "สูญหาย"] as const;
 export type InventoryCondition = (typeof inventoryConditions)[number];
 
+// ประเภทพัสดุที่ไม่ใช่ครุภัณฑ์ (เลือกจาก dropdown แทนการกรอกเลข อบจ.)
+export const inventoryCategories = [
+  "สร้าง",
+  "สอน",
+  "สพค",
+  "สพช",
+  "สวัส",
+  "ศึกษา",
+  "อื่นๆ"
+] as const;
+export type InventoryCategory = (typeof inventoryCategories)[number];
+
 export const inventoryBorrowStatuses = ["พร้อมใช้", "รออนุมัติ", "ถูกยืม"] as const;
 export type InventoryBorrowStatus = (typeof inventoryBorrowStatuses)[number];
 

@@ -15,12 +15,10 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api/client";
 import {
   borrowRequestStatuses,
-  inventoryBorrowStatuses,
   type BorrowActionResult,
   type BorrowRecord,
   type BorrowRequestStatus,
   type FieldErrors,
-  type InventoryBorrowStatus,
   type InventoryItem
 } from "../api/types";
 import type { Notify } from "../App";
@@ -31,6 +29,11 @@ import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatDateTime } from "../utils/format";
 import { getDisplayImageUrl } from "../utils/image";
 import { displayBorrowStatus } from "../utils/inventory";
+import {
+  borrowStatusFilters,
+  displayBorrowStatus,
+  type BorrowStatusDisplay
+} from "../utils/inventory";
 import {
   emptyBorrowForm,
   todayDateValue,
@@ -55,7 +58,7 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
   const [error, setError] = useState("");
   const [view, setView] = useState<ViewMode>("assets");
   const [search, setSearch] = useState("");
-  const [assetStatus, setAssetStatus] = useState<InventoryBorrowStatus | "ทั้งหมด">("ทั้งหมด");
+  const [assetStatus, setAssetStatus] = useState<BorrowStatusDisplay | "ทั้งหมด">("ทั้งหมด");
   const [assetImageFilter, setAssetImageFilter] = useState<InventoryImageFilter>("ทั้งหมด");
   const [historyStatus, setHistoryStatus] = useState<BorrowRequestStatus | "ทั้งหมด">("ทั้งหมด");
   const [borrowTarget, setBorrowTarget] = useState<InventoryItem | null>(null);
@@ -107,7 +110,8 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
         item.itemName.toLowerCase().includes(keyword) ||
         item.assetNumber.toLowerCase().includes(keyword) ||
         item.currentBorrower.toLowerCase().includes(keyword);
-      const matchesStatus = assetStatus === "ทั้งหมด" || item.borrowStatus === assetStatus;
+      const matchesStatus =
+        assetStatus === "ทั้งหมด" || displayBorrowStatus(item) === assetStatus;
       const matchesImage =
         assetImageFilter === "ทั้งหมด" ||
         (assetImageFilter === "มีรูป" ? inventoryHasImage(item) : !inventoryHasImage(item));
@@ -115,15 +119,17 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
     });
   }, [assetImageFilter, assetStatus, items, search]);
 
-  const assetStatusCounts = useMemo(
-    () => ({
+  const assetStatusCounts = useMemo(() => {
+    const counts: Record<BorrowStatusDisplay | "ทั้งหมด", number> = {
       ทั้งหมด: items.length,
-      พร้อมใช้: items.filter((item) => item.borrowStatus === "พร้อมใช้").length,
-      รออนุมัติ: items.filter((item) => item.borrowStatus === "รออนุมัติ").length,
-      ถูกยืม: items.filter((item) => item.borrowStatus === "ถูกยืม").length
-    }),
-    [items]
-  );
+      พร้อมใช้: 0,
+      รออนุมัติ: 0,
+      ถูกยืม: 0,
+      ไม่พร้อมใช้งาน: 0
+    };
+    for (const item of items) counts[displayBorrowStatus(item)] += 1;
+    return counts;
+  }, [items]);
 
   const assetImageCounts = useMemo(
     () => ({
@@ -303,12 +309,12 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                 className="field-input"
                 value={assetStatus}
                 onChange={(event) =>
-                  setAssetStatus(event.target.value as InventoryBorrowStatus | "ทั้งหมด")
+                  setAssetStatus(event.target.value as BorrowStatusDisplay | "ทั้งหมด")
                 }
                 aria-label="กรองสถานะการยืม"
               >
                 <option value="ทั้งหมด">ทุกสถานะการยืม</option>
-                {inventoryBorrowStatuses.map((status) => (
+                {borrowStatusFilters.map((status) => (
                   <option key={status} value={status}>
                     {status}
                   </option>
@@ -355,7 +361,7 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
               >
                 ทั้งหมด
               </FilterChip>
-              {inventoryBorrowStatuses.map((status) => (
+              {borrowStatusFilters.map((status) => (
                 <FilterChip
                   key={status}
                   active={assetStatus === status}
