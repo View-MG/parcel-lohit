@@ -28,7 +28,11 @@ import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatDateTime } from "../utils/format";
 import { getDisplayImageUrl } from "../utils/image";
-import { displayBorrowStatus } from "../utils/inventory";
+import {
+  borrowStatusFilters,
+  displayBorrowStatus,
+  type BorrowStatusDisplay
+} from "../utils/inventory";
 import {
   borrowStatusFilters,
   displayBorrowStatus,
