@@ -11,10 +11,9 @@ const numberOrDefault = (value: string | undefined, fallback: number) => {
 export const env = {
   port: numberOrDefault(process.env.PORT, 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
-  spreadsheetId: process.env.SPREADSHEET_ID ?? "",
-  driveFolderId: process.env.DRIVE_FOLDER_ID ?? "",
-  credentialsPath: path.resolve(
+  actionConfirmCode: process.env.ACTION_CONFIRM_CODE?.trim() ?? "",
+  databasePath: path.resolve(
     process.cwd(),
-    process.env.GOOGLE_CREDENTIALS_PATH ?? "credentials.json"
+    process.env.DATABASE_PATH ?? "data/parcel-lohit.db"
   )
 };

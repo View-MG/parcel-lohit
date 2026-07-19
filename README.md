@@ -1,418 +1,131 @@
-# ระบบยืม-คืนและตรวจเช็คพัสดุ
+# ระบบครุภัณฑ์และยืม-คืนพัสดุ
 
-เว็บแอปสำหรับจัดการทะเบียนพัสดุ การขอยืม การอนุมัติ การคืนพัสดุ และการเก็บรูปภาพประกอบรายการ โดยใช้ Google Sheets เป็นฐานข้อมูลหลัก และ Google Drive เป็นที่เก็บรูปภาพ
-
-โปรเจกต์นี้เป็น monorepo แยก `frontend` และ `backend` ชัดเจน:
-
-- `frontend`: React + Vite + Tailwind CSS
-- `backend`: Express + TypeScript
-- `database`: Google Sheets
-- `image storage`: Google Drive
+เว็บแอปสำหรับจัดการครุภัณฑ์ ทำรายการยืมหลายอย่างในครั้งเดียว อนุมัติ ปฏิเสธ และรับคืนเป็นชุด โดยใช้ SQLite เป็นฐานข้อมูลไฟล์เดียว รูปภาพถูกแปลงเป็น Base64 และบันทึกในฐานข้อมูลโดยตรง จึงไม่ต้องใช้ Google Sheets, Google Drive, OAuth หรือ Service Account
 
 ## ฟีเจอร์หลัก
 
-- เพิ่ม แก้ไข ลบ และค้นหารายการพัสดุ
-- แนบรูปภาพพัสดุผ่านหน้าเว็บ แล้วอัปโหลดเข้า Google Drive อัตโนมัติ
-- แสดงรูปจากลิงก์ Google Drive ที่อยู่ใน Google Sheet
-- กรองรายการด้วย tag เช่น `พร้อมใช้`, `รออนุมัติ`, `ถูกยืม`, `มีรูป`, `ไม่มีรูป`
-- ส่งคำขอยืมพัสดุ
-- อนุมัติหรือปฏิเสธคำขอยืม
-- บันทึกการคืนพัสดุ
-- เก็บประวัติการยืม-คืนใน Google Sheet
+- 3 แท็บ: `ครุภัณฑ์`, `ยืม-คืน`, `จัดการพัสดุ`
+- ค้นหาครุภัณฑ์แล้วกดเพิ่มไปยังฟอร์มยืมได้ทันที
+- ยืมหลายรายการและกำหนดจำนวนแต่ละรายการในคำขอเดียว
+- แนบรูปประกอบ 1 รูปต่อการยืมหนึ่งครั้ง
+- อนุมัติ ปฏิเสธ และรับคืนพร้อมกันทั้งชุด
+- เพิ่ม แก้ไข ลบ และค้นหาพัสดุ
+- เก็บข้อมูลและรูปทั้งหมดใน `backend/data/parcel-lohit.db`
 
-## โครงสร้างโปรเจกต์
+## เทคโนโลยี
 
-```text
-.
-├── backend/
-│   ├── src/
-│   │   ├── app.ts
-│   │   ├── controllers/
-│   │   ├── routes/
-│   │   ├── services/
-│   │   └── validation.ts
-│   ├── .env.example
-│   └── package.json
-├── frontend/
-│   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   └── utils/
-│   ├── .env.example
-│   └── package.json
-├── docs/
-├── package.json
-├── pnpm-workspace.yaml
-└── README.md
-```
+- Frontend: React, Vite, Tailwind CSS
+- Backend: Express, TypeScript
+- Database: SQLite ผ่าน `node:sqlite`
+- Image storage: Base64 ในคอลัมน์ `image_data` ของ SQLite
 
-รายละเอียดตำแหน่งโค้ดเพิ่มเติมอยู่ที่ [docs/code-map.md](docs/code-map.md)
+## ความต้องการของระบบ
 
-## โครงสร้างข้อมูลใน Google Sheets
+- Node.js 22.13 ขึ้นไป
+- pnpm 10 ขึ้นไป
 
-ระบบใช้ Google Spreadsheet เดียว และสร้าง/ใช้ 2 tabs:
-
-### `inventory`
-
-เก็บข้อมูลพัสดุ:
-
-- ลำดับ
-- id
-- หมายเลขพัสดุ
-- รายการ
-- สภาพการใช้งาน
-- สถานะการยืม
-- ผู้ยืมปัจจุบัน
-- กำหนดคืน
-- หมายเหตุ
-- รูปภาพ
-
-### `borrow`
-
-เก็บคำขอและประวัติการยืม:
-
-- ลำดับ
-- id
-- พัสดุ_id
-- หมายเลขพัสดุ
-- รายการ
-- ผู้ยืม
-- สถานะคำขอ
-- วันที่ขอยืม
-- วันที่อนุมัติ
-- กำหนดคืน
-- วันที่คืนจริง
-- หมายเหตุ
-
-ถ้าใช้งานกับ `inventory` schema เดิม 7 คอลัมน์ ระบบจะ migrate เป็น schema ใหม่ 10 คอลัมน์ให้อัตโนมัติ โดยคงข้อมูลเดิม เช่น `id`, หมายเลขพัสดุ, รายการ, สภาพ, หมายเหตุ และรูปภาพไว้ ควรสำรอง Spreadsheet ก่อนใช้งานครั้งแรกหลังอัปเดตระบบ
-
-## เตรียม Google Cloud
-
-1. สร้าง Google Cloud Project
-2. เปิดใช้งาน Google Sheets API
-3. เปิดใช้งาน Google Drive API
-4. สร้าง Service Account
-5. ดาวน์โหลด key แบบ JSON
-6. เปลี่ยนชื่อไฟล์เป็น `credentials.json`
-7. วางไฟล์ไว้ที่ `backend/credentials.json` สำหรับการรันในเครื่อง
-8. คัดลอก `client_email` จากไฟล์ `credentials.json`
-9. แชร์ Google Sheet ให้ `client_email` เป็น Editor
-10. แชร์ Google Drive folder สำหรับรูปภาพให้ `client_email` เป็น Editor
-
-ห้าม commit ไฟล์ `credentials.json` ขึ้น repository
-
-## ตั้งค่า Environment
-
-ถ้ายังไม่มีไฟล์ `.env` ให้สร้างจากไฟล์ตัวอย่าง:
+## ติดตั้ง
 
 ```powershell
-Copy-Item backend/.env.example backend/.env
-Copy-Item frontend/.env.example frontend/.env
+pnpm install
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
 ```
 
-### Backend
-
-ไฟล์ `backend/.env`
+ค่า backend ที่จำเป็นมีเพียง:
 
 ```env
 PORT=4000
 CORS_ORIGIN=http://localhost:5173
-SPREADSHEET_ID=your_google_spreadsheet_id
-DRIVE_FOLDER_ID=your_google_drive_folder_id
-GOOGLE_CREDENTIALS_PATH=credentials.json
+DATABASE_PATH=data/parcel-lohit.db
+ACTION_CONFIRM_CODE=เปลี่ยนเป็นรหัสลับของผู้ดูแล
 ```
 
-คำอธิบาย:
+ไม่ต้องตั้งค่า `SPREADSHEET_ID`, `DRIVE_FOLDER_ID`, `GOOGLE_CREDENTIALS_PATH` และไม่ต้องใช้ `credentials.json` อีกต่อไป
 
-- `PORT`: port สำหรับ backend ปกติใช้ `4000`
-- `CORS_ORIGIN`: URL ของ frontend แบบตรงตัว ห้ามมี `/` ปิดท้าย
-- `SPREADSHEET_ID`: ค่าระหว่าง `/d/` กับ `/edit` จาก URL ของ Google Sheet
-- `DRIVE_FOLDER_ID`: ค่าหลัง `/folders/` จาก URL ของ Google Drive folder
-- `GOOGLE_CREDENTIALS_PATH`: path ไปยัง Service Account key
+`ACTION_CONFIRM_CODE` เป็นรหัสส่วนกลางที่ backend ใช้ตรวจสอบก่อนอนุมัติทั้งชุด ปฏิเสธทั้งชุด รับคืนทั้งชุด หรือลบพัสดุ ห้ามใส่รหัสจริงไว้ในไฟล์ที่ commit ขึ้น Git และควรใช้รหัสที่เดายาก
 
-ตัวอย่าง Google Sheet URL:
+## เริ่มระบบ
 
-```text
-https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit
-```
-
-ตัวอย่าง Google Drive folder URL:
-
-```text
-https://drive.google.com/drive/folders/DRIVE_FOLDER_ID
-```
-
-### Frontend
-
-ไฟล์ `frontend/.env`
-
-```env
-VITE_API_BASE_URL=http://localhost:4000/api
-```
-
-ถ้าทดสอบบนมือถือใน Wi-Fi เดียวกัน ให้เปลี่ยน `localhost` เป็น LAN IP ของเครื่องที่รัน backend เช่น:
-
-```env
-VITE_API_BASE_URL=http://192.168.1.20:4000/api
-```
-
-และต้องตั้ง `CORS_ORIGIN` ฝั่ง backend ให้ตรงกับ URL frontend ที่เปิดจริง เช่น:
-
-```env
-CORS_ORIGIN=http://192.168.1.20:5173
-```
-
-## ติดตั้งและรันในเครื่อง
-
-ต้องมี:
-
-- Node.js 20+
-- pnpm 10+
-
-ติดตั้ง dependencies:
-
-```powershell
-pnpm install
-```
-
-รัน backend:
+เปิด terminal สองหน้าต่างจาก root ของโปรเจกต์
 
 ```powershell
 pnpm run dev:backend
 ```
 
-รัน frontend อีก terminal:
-
 ```powershell
 pnpm run dev:frontend
 ```
 
-URL ที่ใช้ตอนพัฒนา:
+จากนั้นเปิด `http://localhost:5173`
 
-- Frontend: `http://localhost:5173`
-- Backend API: `http://localhost:4000/api`
-- Health check: `http://localhost:4000/api/health`
+SQLite และตารางที่จำเป็นจะถูกสร้างอัตโนมัติเมื่อ backend เริ่มทำงานครั้งแรก
 
-ควรเปิดผ่าน `http://localhost:5173` ให้ตรงกับค่า `CORS_ORIGIN` ถ้าเปิดผ่าน `http://127.0.0.1:5173` จะถือเป็นคนละ origin
+## โครงสร้างฐานข้อมูล
 
-## วิธีใช้งาน
+### `inventory`
 
-### จัดการพัสดุ
+เก็บข้อมูลพัสดุ สภาพ สถานะ ผู้ยืมปัจจุบัน กำหนดคืน หมายเหตุ และรูป Base64
 
-1. เปิดแท็บ `จัดการพัสดุ`
-2. กรอกหมายเลขพัสดุ รายการ สภาพ และหมายเหตุ
-3. เลือกรูปภาพถ้าต้องการแนบรูป
-4. กดบันทึก
-5. ใช้ช่องค้นหาหรือ tag filter เพื่อกรองรายการ
+### `borrow`
 
-### ยืม-คืน
+เก็บประวัติการยืมแต่ละรายการ โดยรายการที่ยืมพร้อมกันจะใช้ `group_id` เดียวกัน แต่ละแถวมีจำนวน สถานะ และ snapshot ชื่อพัสดุ
 
-1. เปิดแท็บ `ยืม-คืน`
-2. เลือกพัสดุที่ต้องการยืม
-3. กรอกชื่อผู้ยืม กำหนดคืน และหมายเหตุ
-4. ส่งคำขอ
-5. ผู้ดูแลสามารถอนุมัติหรือปฏิเสธ
-6. เมื่อคืนของแล้ว กดคืนพัสดุเพื่อปิดรายการยืม
+### `borrow_group`
 
-## รูปภาพและ Google Drive
+เก็บรูป Base64 เพียงหนึ่งชุดต่อการยืมหนึ่งครั้ง เพื่อไม่ให้รูปเดียวถูกบันทึกซ้ำเมื่อยืมหลายรายการ
 
-ระบบไม่ได้จับคู่รูปด้วยชื่อไฟล์ แต่ใช้ URL ในคอลัมน์ `รูปภาพ` ของ tab `inventory`
+## การจัดเก็บรูป
 
-วิธีที่แนะนำ:
-
-1. เพิ่มหรือแก้ไขพัสดุผ่านหน้าเว็บ
-2. กดเลือกรูป
-3. ระบบจะอัปโหลดรูปเข้า Google Drive folder
-4. ระบบบันทึก URL รูปกลับไปยัง Google Sheet อัตโนมัติ
-
-ถ้าใส่ลิงก์ Google Drive เองใน Google Sheet สามารถใช้ลิงก์แชร์แบบนี้ได้:
+Frontend จะย่อรูปไม่เกินประมาณ 1280px ก่อนส่ง Backend ตรวจชนิดและขนาดไฟล์ แล้วแปลงเป็น Data URL รูปแบบ:
 
 ```text
-https://drive.google.com/file/d/FILE_ID/view?usp=sharing
+data:image/jpeg;base64,...
 ```
 
-frontend จะแปลงลิงก์นี้เป็น URL สำหรับแสดงรูปอัตโนมัติ:
+รองรับ JPEG, PNG และ WebP ขนาดไฟล์ต้นฉบับไม่เกิน 5 MB รูป Base64 ใช้พื้นที่มากกว่าไฟล์ภาพปกติประมาณหนึ่งในสาม จึงควรถ่ายด้วยความละเอียดที่จำเป็นเท่านั้น
 
-```text
-https://lh3.googleusercontent.com/d/FILE_ID=w1600
-```
+## สำรองข้อมูล
 
-ถ้ารูปไม่ขึ้น ให้ตรวจสอบว่าไฟล์ใน Google Drive เปิดสิทธิ์ให้ดูได้ หรืออยู่ในโฟลเดอร์ที่ Service Account เข้าถึงได้
+1. หยุด backend
+2. คัดลอกไฟล์ `backend/data/parcel-lohit.db` ไปเก็บไว้ในที่ปลอดภัย
+3. เมื่อต้องการกู้คืน ให้นำไฟล์สำรองกลับมาวางที่เดิมก่อนเริ่ม backend
 
-## ตรวจโค้ดก่อน deploy
+ถ้าเปลี่ยน `DATABASE_PATH` ให้สำรองไฟล์ตาม path ที่ตั้งไว้แทน
 
-ตรวจ TypeScript:
+## ข้อมูลเดิมจาก Google Sheets
+
+ระบบใหม่ไม่เรียก Google API หากมีไฟล์ `inventory.csv` ที่ root ของโปรเจกต์ ให้นำเข้าด้วยคำสั่ง:
 
 ```powershell
-pnpm run typecheck
+pnpm --dir backend run import:inventory -- ../inventory.csv
 ```
 
-Build ทั้ง backend และ frontend:
-
-```powershell
-pnpm run build
-```
-
-Build แยกเฉพาะส่วน:
-
-```powershell
-pnpm --dir backend build
-pnpm --dir frontend build
-```
-
-## Deploy
-
-แนะนำให้ deploy ด้วย Render เพราะรองรับทั้ง backend web service, frontend static site, monorepo, environment variables และ secret files
-
-### Backend บน Render
-
-สร้าง service แบบ Web Service:
-
-```text
-Root Directory: ไม่ต้องตั้งค่า หรือปล่อยว่างให้ใช้ repository root
-Build Command: pnpm install --frozen-lockfile && pnpm --dir backend build
-Start Command: pnpm --dir backend start
-Health Check Path: /api/health
-```
-
-Environment variables:
-
-```env
-NODE_ENV=production
-CORS_ORIGIN=https://your-frontend-url
-SPREADSHEET_ID=your_google_spreadsheet_id
-DRIVE_FOLDER_ID=your_google_drive_folder_id
-GOOGLE_CREDENTIALS_PATH=/etc/secrets/credentials.json
-```
-
-เพิ่ม Secret File:
-
-```text
-Filename: credentials.json
-Contents: เนื้อหา JSON จาก Service Account key
-```
-
-Render จะวาง secret file ไว้ที่:
-
-```text
-/etc/secrets/credentials.json
-```
-
-### Frontend บน Render
-
-สร้าง service แบบ Static Site:
-
-```text
-Root Directory: ไม่ต้องตั้งค่า หรือปล่อยว่างให้ใช้ repository root
-Build Command: pnpm install --frozen-lockfile && pnpm --dir frontend build
-Publish Directory: frontend/dist
-```
-
-Environment variables:
-
-```env
-VITE_API_BASE_URL=https://your-backend-url/api
-```
-
-หลัง frontend ได้ URL จริงแล้ว ให้กลับไปตั้ง `CORS_ORIGIN` ของ backend ให้ตรงกับ frontend URL นั้น แล้ว redeploy backend
+Importer จะ upsert ตาม `id` จึงรันซ้ำได้โดยไม่สร้างรายการซ้ำ และจะพยายามดาวน์โหลดรูปจากลิงก์สาธารณะเดิมมาเก็บเป็น Base64 หากดาวน์โหลดไม่ได้จะเก็บลิงก์เดิมไว้แทน
 
 ## API
 
-### Inventory
-
 ```text
+GET    /api/health
+
 GET    /api/inventory
 POST   /api/inventory
 PUT    /api/inventory/:id
 DELETE /api/inventory/:id
-```
 
-### Borrow
-
-```text
-GET /api/borrow
+GET  /api/borrow
 POST /api/borrow
-PUT /api/borrow/:id/approve
-PUT /api/borrow/:id/reject
-PUT /api/borrow/:id/return
-```
+POST /api/borrow/batch
+PUT  /api/borrow/:id/approve
+PUT  /api/borrow/:id/reject
+PUT  /api/borrow/:id/return
+PUT  /api/borrow/groups/:groupId/approve
+PUT  /api/borrow/groups/:groupId/reject
+PUT  /api/borrow/groups/:groupId/return
 
-### Upload
-
-```text
 POST /api/upload
 ```
 
-`POST /api/upload` รับ multipart form field ชื่อ `image`
+## การ deploy
 
-## สถานะที่ใช้ในระบบ
-
-สภาพพัสดุ:
-
-- `ปกติ`
-- `เก่า`
-- `ชำรุด`
-- `สูญหาย`
-
-สถานะการยืมของพัสดุ:
-
-- `พร้อมใช้`
-- `รออนุมัติ`
-- `ถูกยืม`
-
-สถานะคำขอยืม:
-
-- `รออนุมัติ`
-- `อนุมัติแล้ว`
-- `คืนแล้ว`
-- `ปฏิเสธ`
-
-## Troubleshooting
-
-### frontend เรียก backend ไม่ได้
-
-ตรวจว่า:
-
-- backend รันอยู่
-- `VITE_API_BASE_URL` ถูกต้อง
-- `CORS_ORIGIN` ตรงกับ URL frontend แบบเต็ม
-- ไม่มี `/` ปิดท้ายใน `CORS_ORIGIN`
-
-### รูปมีลิงก์แต่ไม่ขึ้น
-
-ตรวจว่า:
-
-- คอลัมน์ `รูปภาพ` มี URL จริง
-- Google Drive file ยังไม่ถูกลบ
-- Service Account หรือ public viewer มีสิทธิ์เข้าถึงรูป
-- เปิดหน้าเว็บผ่าน URL ที่ถูกต้อง เช่น `http://localhost:5173`
-
-### เพิ่มหรือแก้ไขพัสดุไม่ได้
-
-ตรวจว่า:
-
-- Google Sheet แชร์ให้ Service Account เป็น Editor แล้ว
-- Google Drive folder แชร์ให้ Service Account เป็น Editor แล้ว
-- `SPREADSHEET_ID` และ `DRIVE_FOLDER_ID` ถูกต้อง
-- `credentials.json` ถูกต้องและ path ตรงกับ `GOOGLE_CREDENTIALS_PATH`
-
-### Deploy แล้ว backend start ไม่ขึ้น
-
-ตรวจว่า:
-
-- มี `GOOGLE_CREDENTIALS_PATH=/etc/secrets/credentials.json`
-- เพิ่ม secret file ชื่อ `credentials.json` แล้ว
-- build command และ start command รันจาก repository root
-- backend อ่าน port จาก `PORT` environment variable
-
-## ความปลอดภัย
-
-ห้าม commit ไฟล์เหล่านี้:
-
-- `.env`
-- `backend/credentials.json`
-- secret key หรือ private key จาก Google Cloud
-- build output ที่ไม่จำเป็น
-
-ควรให้สิทธิ์ Google Sheet และ Drive folder เฉพาะ Service Account ที่ระบบใช้งาน และจำกัดสิทธิ์ของผู้ใช้ Google Drive ตามความจำเป็น
+ต้องใช้เครื่องหรือบริการที่มี persistent disk เพราะ SQLite เป็นไฟล์ในเครื่อง ไม่ควร deploy backend บนระบบที่ล้าง filesystem ทุกครั้งที่ restart หากใช้ Docker หรือ VM ให้ mount volume ไปยังโฟลเดอร์ `backend/data`
