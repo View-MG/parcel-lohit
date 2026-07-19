@@ -27,6 +27,11 @@ credentials.json
 backend/credentials.json
 **/credentials.json
 
+# Local SQLite database and journal files
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+
 # Logs
 *.log
 npm-debug.log*

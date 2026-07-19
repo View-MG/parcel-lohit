@@ -20,6 +20,9 @@ export interface BorrowFormState {
 }
 
 const isHttpUrl = (value: string) => {
+  if (/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)) {
+    return true;
+  }
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:";

@@ -9,7 +9,8 @@ import { uploadRouter } from "./routes/upload.routes";
 export const app = express();
 
 app.use(cors({ origin: env.corsOrigin }));
-app.use(express.json({ limit: "1mb" }));
+// รูป Base64 ขนาด 5 MB จะมีขนาด JSON ราว 6.7 MB
+app.use(express.json({ limit: "8mb" }));
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });

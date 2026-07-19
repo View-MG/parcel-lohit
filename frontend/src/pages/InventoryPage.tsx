@@ -55,6 +55,8 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
+  const [deleteCode, setDeleteCode] = useState("");
+  const [deleteCodeError, setDeleteCodeError] = useState("");
   const [detailTarget, setDetailTarget] = useState<InventoryItem | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -241,21 +243,42 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
     }
   };
 
+  const openDeleteDialog = (item: InventoryItem) => {
+    setDeleteTarget(item);
+    setDeleteCode("");
+    setDeleteCodeError("");
+  };
+
+  const closeDeleteDialog = () => {
+    if (deleting) return;
+    setDeleteTarget(null);
+    setDeleteCode("");
+    setDeleteCodeError("");
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     if (deleteTarget.borrowStatus !== "พร้อมใช้") {
       notify("ต้องปฏิเสธคำขอหรือคืนพัสดุก่อนจึงจะลบได้", "error");
       return;
     }
+    if (!deleteCode.trim()) {
+      setDeleteCodeError("กรุณากรอกรหัสยืนยัน Two-Factor");
+      return;
+    }
     setDeleting(true);
+    setDeleteCodeError("");
     try {
-      await api.deleteInventory(deleteTarget.id);
+      await api.deleteInventory(deleteTarget.id, deleteCode.trim());
       notify("ลบพัสดุแล้ว");
       setDeleteTarget(null);
+      setDeleteCode("");
       if (detailTarget?.id === deleteTarget.id) setDetailTarget(null);
       await loadItems();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "ลบไม่สำเร็จ", "error");
+      const message = err instanceof Error ? err.message : "ลบไม่สำเร็จ";
+      setDeleteCodeError(message);
+      notify(message, "error");
     } finally {
       setDeleting(false);
     }
@@ -546,7 +569,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                     type="button"
                     onClick={(event) => {
                       stopAction(event);
-                      setDeleteTarget(item);
+                      openDeleteDialog(item);
                     }}
                     className="icon-button text-red-600"
                     aria-label="ลบ"
@@ -634,7 +657,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDeleteTarget(detailTarget)}
+                  onClick={() => openDeleteDialog(detailTarget)}
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-md bg-red-600 text-sm font-semibold text-white"
                 >
                   <Trash2 size={17} aria-hidden="true" />
@@ -652,7 +675,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
         description={
           deleteTarget
             ? deleteTarget.borrowStatus === "พร้อมใช้"
-              ? `ต้องการลบ "${deleteTarget.itemName}" ใช่ไหม`
+              ? `ต้องการลบ "${deleteTarget.itemName}" ใช่ไหม กรุณาใส่รหัสยืนยันก่อนลบ`
               : `"${deleteTarget.itemName}" อยู่ในสถานะ ${deleteTarget.borrowStatus} ต้องปฏิเสธคำขอหรือคืนพัสดุก่อนจึงจะลบได้`
             : ""
         }
@@ -661,8 +684,20 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
           deleteTarget?.borrowStatus === "พร้อมใช้" ? "ลบพัสดุ" : "ยังลบไม่ได้"
         }
         loadingLabel="กำลังลบ"
-        confirmDisabled={deleteTarget?.borrowStatus !== "พร้อมใช้"}
-        onCancel={() => setDeleteTarget(null)}
+        confirmDisabled={
+          deleteTarget?.borrowStatus !== "พร้อมใช้" || !deleteCode.trim()
+        }
+        verificationCode={deleteCode}
+        verificationError={deleteCodeError}
+        onVerificationCodeChange={
+          deleteTarget?.borrowStatus === "พร้อมใช้"
+            ? (value) => {
+                setDeleteCode(value);
+                setDeleteCodeError("");
+              }
+            : undefined
+        }
+        onCancel={closeDeleteDialog}
         onConfirm={confirmDelete}
       />
     </div>

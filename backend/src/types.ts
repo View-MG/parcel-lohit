@@ -42,12 +42,27 @@ export interface BorrowInput {
   note?: string;
 }
 
+export interface BorrowBatchItemInput {
+  inventoryId: string;
+  quantity: number;
+}
+
+export interface BorrowBatchInput {
+  items: BorrowBatchItemInput[];
+  borrower: string;
+  dueDate?: string;
+  note?: string;
+  imageUrl?: string;
+}
+
 export interface BorrowRecord {
   sequence: number;
   id: string;
+  groupId: string;
   inventoryId: string;
   assetNumber: string;
   itemName: string;
+  quantity: number;
   borrower: string;
   status: BorrowRequestStatus;
   requestedAt: string;
@@ -55,11 +70,17 @@ export interface BorrowRecord {
   dueDate: string;
   returnedAt: string;
   note: string;
+  imageUrl: string;
 }
 
 export interface BorrowActionResult {
   borrow: BorrowRecord;
   inventory: InventoryItem;
+}
+
+export interface BorrowBatchResult {
+  borrows: BorrowRecord[];
+  inventory: InventoryItem[];
 }
 
 export interface BorrowFilters {
