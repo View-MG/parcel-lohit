@@ -17,6 +17,7 @@ import {
   X
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { loadBorrows, loadInventory, peekBorrows, peekInventory } from "../api/cache";
 import { api, ApiError } from "../api/client";
 import {
   borrowRequestStatuses,
@@ -28,6 +29,7 @@ import {
 } from "../api/types";
 import type { Notify } from "../App";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ImageLightbox, ImageThumbButton } from "../components/ImageLightbox";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { formatDate, formatDateTime } from "../utils/format";
 import {
@@ -111,13 +113,17 @@ export const BorrowPage = ({
   initialInventoryId,
   onInitialSelectionHandled
 }: BorrowPageProps) => {
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [borrows, setBorrows] = useState<BorrowRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<InventoryItem[]>(() => peekInventory() ?? []);
+  const [borrows, setBorrows] = useState<BorrowRecord[]>(() => peekBorrows() ?? []);
+  const [loading, setLoading] = useState(
+    () => peekInventory() === null || peekBorrows() === null
+  );
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [view, setView] = useState<ViewMode>("form");
   const [form, setForm] = useState<BorrowFormState>(emptyBorrowForm);
   const [lines, setLines] = useState<BorrowLine[]>([createLine()]);
+  const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -134,13 +140,20 @@ export const BorrowPage = ({
   const [actionCode, setActionCode] = useState("");
   const [actionCodeError, setActionCodeError] = useState("");
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (force = false) => {
+    const cachedItems = peekInventory();
+    const cachedBorrows = peekBorrows();
+    if (cachedItems) setItems(cachedItems);
+    if (cachedBorrows) setBorrows(cachedBorrows);
+
+    const hasCache = Boolean(cachedItems && cachedBorrows);
+    setLoading(!hasCache);
+    setRefreshing(hasCache && force);
     setError("");
     try {
       const [inventoryData, borrowData] = await Promise.all([
-        api.listInventory(),
-        api.listBorrow()
+        loadInventory(force),
+        loadBorrows(force)
       ]);
       setItems(inventoryData);
       setBorrows(borrowData);
@@ -148,6 +161,7 @@ export const BorrowPage = ({
       setError(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -496,7 +510,23 @@ export const BorrowPage = ({
                 <div className="min-w-0 flex-1">
                   <h2 className="font-bold text-slate-950">รายการที่ต้องการยืม</h2>
                   <p className="text-sm leading-6 text-slate-500">เพิ่มได้หลายอย่าง และระบุจำนวนแต่ละอย่างได้</p>
+                  <p className="mt-1 text-xs font-medium text-slate-500">
+                    หาของไม่เจอ? กด Reload เพื่อดึงรายการล่าสุด
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void loadData(true)}
+                  disabled={refreshing}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    size={15}
+                    className={refreshing ? "animate-spin" : undefined}
+                    aria-hidden="true"
+                  />
+                  Reload
+                </button>
               </div>
 
               <div className="grid gap-3">
@@ -535,8 +565,24 @@ export const BorrowPage = ({
                         <div className="grid content-start gap-1.5">
                           <span className="field-label">เลือกพัสดุ</span>
                           {selectedItem ? (
-                            <div className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2">
-                              <div className="min-w-0">
+                            <div className="flex min-h-12 items-center gap-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2">
+                              {selectedItem.imageUrl ? (
+                                <ImageThumbButton
+                                  src={selectedItem.imageUrl}
+                                  alt={selectedItem.itemName}
+                                  onOpen={() =>
+                                    setZoomedImage({
+                                      src: selectedItem.imageUrl,
+                                      alt: selectedItem.itemName
+                                    })
+                                  }
+                                />
+                              ) : (
+                                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg bg-white text-slate-300 ring-1 ring-slate-200">
+                                  <ImageOff size={20} aria-hidden="true" />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
                                 <p className="break-words text-sm font-bold text-emerald-950">
                                   {selectedItem.itemName}
                                 </p>
@@ -575,24 +621,45 @@ export const BorrowPage = ({
                               <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1">
                                 {suggestions.length ? (
                                   suggestions.map((item) => (
-                                    <button
+                                    <div
                                       key={item.id}
-                                      type="button"
-                                      onClick={() =>
-                                        updateLine(line.key, {
-                                          inventoryId: item.id,
-                                          query: item.itemName
-                                        })
-                                      }
-                                      className="flex min-h-12 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-sky-50"
+                                      className="flex min-h-12 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sky-50"
                                     >
-                                      <span className="min-w-0 break-words text-sm font-semibold text-slate-800">
-                                        {item.itemName}
-                                      </span>
-                                      <span className="max-w-28 shrink-0 break-all text-right text-xs text-slate-500">
-                                        {item.assetNumber}
-                                      </span>
-                                    </button>
+                                      {item.imageUrl ? (
+                                        <ImageThumbButton
+                                          src={item.imageUrl}
+                                          alt={item.itemName}
+                                          className="h-11 w-11"
+                                          onOpen={() =>
+                                            setZoomedImage({
+                                              src: item.imageUrl,
+                                              alt: item.itemName
+                                            })
+                                          }
+                                        />
+                                      ) : (
+                                        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-300 ring-1 ring-slate-200">
+                                          <ImageOff size={16} aria-hidden="true" />
+                                        </div>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateLine(line.key, {
+                                            inventoryId: item.id,
+                                            query: item.itemName
+                                          })
+                                        }
+                                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                                      >
+                                        <span className="min-w-0 break-words text-sm font-semibold text-slate-800">
+                                          {item.itemName}
+                                        </span>
+                                        <span className="max-w-28 shrink-0 break-all text-right text-xs text-slate-500">
+                                          {item.assetNumber}
+                                        </span>
+                                      </button>
+                                    </div>
                                   ))
                                 ) : (
                                   <p className="px-3 py-4 text-center text-sm text-slate-500">
@@ -681,11 +748,20 @@ export const BorrowPage = ({
                 <div className="grid gap-2">
                   <span className="field-label">รูปประกอบ (ไม่บังคับ)</span>
                   {imagePreview ? (
-                    <img
-                      src={getDisplayImageUrl(imagePreview)}
-                      alt="ตัวอย่างรูปประกอบการยืม"
-                      className="h-52 w-full rounded-xl border border-slate-200 object-cover"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomedImage({ src: imagePreview, alt: "รูปประกอบการยืม" })
+                      }
+                      className="block w-full overflow-hidden rounded-xl border border-slate-200"
+                      title="กดเพื่อดูรูปเต็ม"
+                    >
+                      <img
+                        src={getDisplayImageUrl(imagePreview)}
+                        alt="ตัวอย่างรูปประกอบการยืม"
+                        className="h-52 w-full object-cover"
+                      />
+                    </button>
                   ) : (
                     <div className="grid h-36 place-items-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-slate-400">
                       <div>
@@ -817,13 +893,22 @@ export const BorrowPage = ({
               </select>
               <button
                 type="button"
-                onClick={() => void loadData()}
-                className="icon-button h-12 w-full sm:w-12"
+                onClick={() => void loadData(true)}
+                disabled={refreshing}
+                className="icon-button h-12 w-full disabled:opacity-60 sm:w-12"
                 aria-label="โหลดข้อมูลใหม่"
+                title="โหลดข้อมูลใหม่"
               >
-                <RefreshCw size={18} aria-hidden="true" />
+                <RefreshCw
+                  size={18}
+                  className={refreshing ? "animate-spin" : undefined}
+                  aria-hidden="true"
+                />
               </button>
             </div>
+            <p className="mt-2 text-xs font-medium text-slate-500">
+              ระบบจำข้อมูลไว้เพื่อให้เปิดเร็วขึ้น หาของไม่เจอ? กด Reload
+            </p>
           </section>
 
           {filteredGroups.length === 0 ? (
@@ -866,24 +951,56 @@ export const BorrowPage = ({
                         <span className="font-bold text-slate-950">{total} ชิ้น</span>
                       </div>
                       <ol className="grid gap-2">
-                        {group.records.map((record, index) => (
-                          <li key={record.id} className="grid grid-cols-[24px_1fr_auto] gap-2 text-sm">
-                            <span className="grid h-6 w-6 place-items-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">{index + 1}</span>
-                            <div className="min-w-0">
-                              <p className="break-words font-semibold text-slate-800">{record.itemName}</p>
-                              <p className="break-all text-xs text-slate-500">{record.assetNumber}</p>
-                            </div>
-                            <span className="font-bold text-slate-950">× {record.quantity}</span>
-                          </li>
-                        ))}
+                        {group.records.map((record, index) => {
+                          const recordImage = itemById.get(record.inventoryId)?.imageUrl ?? "";
+                          return (
+                            <li
+                              key={record.id}
+                              className="grid grid-cols-[24px_auto_1fr_auto] items-center gap-2 text-sm"
+                            >
+                              <span className="grid h-6 w-6 place-items-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">{index + 1}</span>
+                              {recordImage ? (
+                                <ImageThumbButton
+                                  src={recordImage}
+                                  alt={record.itemName}
+                                  className="h-10 w-10"
+                                  onOpen={() =>
+                                    setZoomedImage({ src: recordImage, alt: record.itemName })
+                                  }
+                                />
+                              ) : (
+                                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-300">
+                                  <ImageOff size={15} aria-hidden="true" />
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <p className="break-words font-semibold text-slate-800">{record.itemName}</p>
+                                <p className="break-all text-xs text-slate-500">{record.assetNumber}</p>
+                              </div>
+                              <span className="font-bold text-slate-950">× {record.quantity}</span>
+                            </li>
+                          );
+                        })}
                       </ol>
 
                       {group.first.imageUrl ? (
-                        <img
-                          src={getDisplayImageUrl(group.first.imageUrl)}
-                          alt="รูปประกอบการยืม"
-                          className="max-h-56 w-full rounded-xl border border-slate-200 object-cover"
-                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomedImage({
+                              src: group.first.imageUrl,
+                              alt: "รูปประกอบการยืม"
+                            })
+                          }
+                          className="block w-full overflow-hidden rounded-xl border border-slate-200"
+                          title="กดเพื่อดูรูปเต็ม"
+                        >
+                          <img
+                            src={getDisplayImageUrl(group.first.imageUrl)}
+                            alt="รูปประกอบการยืม"
+                            className="max-h-56 w-full object-cover"
+                          />
+                        </button>
                       ) : null}
 
                       <div className="grid gap-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
@@ -989,6 +1106,14 @@ export const BorrowPage = ({
         onCancel={closeReturnDialog}
         onConfirm={() => void confirmReturn()}
       />
+
+      {zoomedImage ? (
+        <ImageLightbox
+          src={zoomedImage.src}
+          alt={zoomedImage.alt}
+          onClose={() => setZoomedImage(null)}
+        />
+      ) : null}
     </div>
   );
 };

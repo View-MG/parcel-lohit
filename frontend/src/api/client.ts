@@ -10,7 +10,7 @@ import type {
   InventoryPayload
 } from "./types";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000/api";
+const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? "http://localhost:4000/api";
 
 export class ApiError extends Error {
   errors?: FieldErrors;
@@ -32,6 +32,18 @@ const parseResponse = async <T>(response: Response): Promise<T> => {
   return (payload.data ?? payload) as T;
 };
 
+type MutationListener = (path: string) => void;
+
+const mutationListeners: MutationListener[] = [];
+
+/**
+ * แจ้งเมื่อมีการเรียก API ที่เปลี่ยนข้อมูล (ไม่ใช่ GET) ให้ cache ล้างค่าเก่าทิ้ง
+ * ประกาศไว้ที่นี่เพื่อให้ cache.ts เป็นฝ่าย import client.ts ทางเดียว ไม่เกิด circular import
+ */
+export const onMutation = (listener: MutationListener) => {
+  mutationListeners.push(listener);
+};
+
 const request = async <T>(path: string, options?: RequestInit) => {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
@@ -41,7 +53,12 @@ const request = async <T>(path: string, options?: RequestInit) => {
     }
   });
 
-  return parseResponse<T>(response);
+  const result = await parseResponse<T>(response);
+  const method = (options?.method ?? "GET").toUpperCase();
+  if (method !== "GET") {
+    for (const listener of mutationListeners) listener(path);
+  }
+  return result;
 };
 
 const borrowQuery = (filters?: BorrowFilters) => {
