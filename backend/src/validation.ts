@@ -1,8 +1,6 @@
 import { imageUpload } from "./config/constants";
 import {
   inventoryConditions,
-  type BorrowBatchInput,
-  type BorrowBatchItemInput,
   type BorrowInput,
   type FieldErrors,
   type InventoryInput
@@ -27,9 +25,6 @@ const readValue = (payload: Record<string, unknown>, keys: string[]) => {
 const toText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 const isValidUrl = (value: string) => {
-  if (/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)) {
-    return true;
-  }
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:";
@@ -130,67 +125,6 @@ export const parseBorrowInput = (payload: unknown): ParseResult<BorrowInput> => 
   return Object.keys(errors).length
     ? { ok: false, errors }
     : { ok: true, value: { inventoryId, borrower, dueDate, note } };
-};
-
-export const parseBorrowBatchInput = (payload: unknown): ParseResult<BorrowBatchInput> => {
-  const errors: FieldErrors = {};
-
-  if (!isRecord(payload)) {
-    return { ok: false, errors: { body: "ข้อมูลที่ส่งมาต้องเป็น object" } };
-  }
-
-  const borrower = toText(readValue(payload, ["borrower", "ผู้ยืม"]));
-  const dueDate = toText(readValue(payload, ["dueDate", "กำหนดคืน"]));
-  const note = toText(readValue(payload, ["note", "หมายเหตุ"]));
-  const imageUrl = toText(readValue(payload, ["imageUrl", "รูปภาพ"]));
-  const rawItems = readValue(payload, ["items", "รายการ"]);
-
-  if (!borrower) errors.borrower = "กรุณากรอกชื่อผู้ยืม";
-  if (dueDate) {
-    if (!isValidDateString(dueDate)) {
-      errors.dueDate = "กำหนดคืนไม่ถูกต้อง";
-    } else if (dueDate < localDateString()) {
-      errors.dueDate = "กำหนดคืนต้องไม่เป็นวันที่ย้อนหลัง";
-    }
-  }
-  if (imageUrl && !isValidUrl(imageUrl)) errors.imageUrl = "ลิงก์รูปภาพไม่ถูกต้อง";
-
-  const items: BorrowBatchItemInput[] = [];
-  if (!Array.isArray(rawItems) || rawItems.length === 0) {
-    errors.items = "กรุณาเพิ่มรายการที่ต้องการยืมอย่างน้อย 1 รายการ";
-  } else if (rawItems.length > 30) {
-    errors.items = "ยืมได้ไม่เกิน 30 รายการต่อครั้ง";
-  } else {
-    const inventoryIds = new Set<string>();
-    rawItems.forEach((rawItem, index) => {
-      if (!isRecord(rawItem)) {
-        errors[`items.${index}`] = "ข้อมูลรายการไม่ถูกต้อง";
-        return;
-      }
-
-      const inventoryId = toText(readValue(rawItem, ["inventoryId", "พัสดุ_id"]));
-      const quantity = Number(readValue(rawItem, ["quantity", "จำนวน"]));
-      if (!inventoryId) {
-        errors[`items.${index}.inventoryId`] = "กรุณาเลือกพัสดุ";
-      } else if (inventoryIds.has(inventoryId)) {
-        errors[`items.${index}.inventoryId`] = "รายการนี้ถูกเลือกแล้ว";
-      } else {
-        inventoryIds.add(inventoryId);
-      }
-
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
-        errors[`items.${index}.quantity`] = "จำนวนต้องอยู่ระหว่าง 1-999";
-      }
-
-      if (inventoryId && Number.isInteger(quantity) && quantity >= 1 && quantity <= 999) {
-        items.push({ inventoryId, quantity });
-      }
-    });
-  }
-
-  return Object.keys(errors).length
-    ? { ok: false, errors }
-    : { ok: true, value: { items, borrower, dueDate, note, imageUrl } };
 };
 
 export const validateImageFile = (file?: Express.Multer.File): ParseResult<Express.Multer.File> => {

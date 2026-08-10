@@ -1,4 +1,4 @@
-import { AlertTriangle, KeyRound, Loader2, X } from "lucide-react";
+import { AlertTriangle, Loader2, X } from "lucide-react";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -9,9 +9,6 @@ interface ConfirmDialogProps {
   loadingLabel?: string;
   tone?: "danger" | "primary";
   confirmDisabled?: boolean;
-  verificationCode?: string;
-  verificationError?: string;
-  onVerificationCodeChange?: (value: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -25,9 +22,6 @@ export const ConfirmDialog = ({
   loadingLabel = "กำลังดำเนินการ",
   tone = "danger",
   confirmDisabled,
-  verificationCode,
-  verificationError,
-  onVerificationCodeChange,
   onCancel,
   onConfirm
 }: ConfirmDialogProps) => {
@@ -36,10 +30,6 @@ export const ConfirmDialog = ({
     tone === "danger"
       ? "bg-red-600 text-white"
       : "bg-slate-950 text-white";
-  const cancel = () => {
-    if (!loading) onCancel();
-  };
-  const canConfirm = !loading && !confirmDisabled;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-slate-950/45 p-3 sm:items-center sm:justify-center">
@@ -54,45 +44,18 @@ export const ConfirmDialog = ({
           </div>
           <button
             type="button"
-            onClick={cancel}
-            disabled={loading}
+            onClick={onCancel}
             className="grid h-11 w-11 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
             aria-label="ปิด"
           >
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        {onVerificationCodeChange ? (
-          <label className="mt-4 grid gap-1.5">
-            <span className="field-label">รหัสยืนยัน Two-Factor</span>
-            <div className="relative">
-              <KeyRound
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                size={18}
-                aria-hidden="true"
-              />
-              <input
-                type="password"
-                className="field-input pl-10 tracking-widest"
-                value={verificationCode ?? ""}
-                onChange={(event) => onVerificationCodeChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && canConfirm) onConfirm();
-                }}
-                placeholder="กรอกรหัสจากผู้ดูแลระบบ"
-                autoComplete="one-time-code"
-                autoFocus
-              />
-            </div>
-            {verificationError ? <span className="field-error">{verificationError}</span> : null}
-          </label>
-        ) : null}
         <div className="mt-5 grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={cancel}
-            disabled={loading}
-            className="h-12 rounded-md border border-slate-300 text-sm font-semibold text-slate-700 disabled:opacity-50"
+            onClick={onCancel}
+            className="h-12 rounded-md border border-slate-300 text-sm font-semibold text-slate-700"
           >
             ยกเลิก
           </button>

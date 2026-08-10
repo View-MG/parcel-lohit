@@ -4,10 +4,9 @@ import {
   deleteInventoryItem,
   listInventory,
   updateInventoryItem
-} from "../services/database";
+} from "../services/googleSheets";
 import { parseInventoryInput } from "../validation";
 import { asyncHandler, HttpError } from "../utils/http";
-import { requireActionCode } from "../utils/actionCode";
 import type { InventoryInput } from "../types";
 
 export const getInventory: RequestHandler = asyncHandler(async (_req, res) => {
@@ -31,7 +30,6 @@ export const putInventory: RequestHandler = asyncHandler(async (req, res) => {
 });
 
 export const removeInventory: RequestHandler = asyncHandler(async (req, res) => {
-  requireActionCode(req.body);
   await deleteInventoryItem(req.params.id);
   res.status(204).send();
 });

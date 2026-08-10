@@ -48,11 +48,9 @@ export interface InventoryPayload {
 export interface BorrowRecord {
   sequence: number;
   id: string;
-  groupId: string;
   inventoryId: string;
   assetNumber: string;
   itemName: string;
-  quantity: number;
   borrower: string;
   status: BorrowRequestStatus;
   requestedAt: string;
@@ -60,7 +58,6 @@ export interface BorrowRecord {
   dueDate: string;
   returnedAt: string;
   note: string;
-  imageUrl: string;
 }
 
 export interface BorrowPayload {
@@ -70,22 +67,9 @@ export interface BorrowPayload {
   note?: string;
 }
 
-export interface BorrowBatchPayload {
-  items: Array<{ inventoryId: string; quantity: number }>;
-  borrower: string;
-  dueDate?: string;
-  note?: string;
-  imageUrl?: string;
-}
-
 export interface BorrowActionResult {
   borrow: BorrowRecord;
   inventory: InventoryItem;
-}
-
-export interface BorrowBatchResult {
-  borrows: BorrowRecord[];
-  inventory: InventoryItem[];
 }
 
 export interface BorrowFilters {

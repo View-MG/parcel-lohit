@@ -9,45 +9,71 @@
   -> backend/src/routes/*
   -> backend/src/controllers/*
   -> backend/src/validation.ts
-  -> backend/src/services/database.ts
-  -> backend/data/parcel-lohit.db
+  -> backend/src/services/googleSheets.ts หรือ googleDrive.ts
+  -> Google Sheets / Google Drive
 ```
 
 ## Frontend
 
 | ไฟล์ | หน้าที่ |
 | --- | --- |
-| `frontend/src/App.tsx` | shell และ 3 แท็บ ครุภัณฑ์/ยืม-คืน/จัดการพัสดุ |
-| `frontend/src/pages/EquipmentPage.tsx` | ค้นหาและส่งครุภัณฑ์ไปยังฟอร์มยืม |
-| `frontend/src/pages/BorrowPage.tsx` | ยืมหลายรายการ จำนวน รูปเดียว และจัดการสถานะทั้งชุด |
-| `frontend/src/pages/InventoryPage.tsx` | CRUD พัสดุและรูปภาพ |
+| `frontend/src/App.tsx` | shell หลักและ tab ยืม-คืน/จัดการพัสดุ |
+| `frontend/src/pages/BorrowPage.tsx` | รายการสำหรับยืม, ขออนุมัติ, อนุมัติ/ปฏิเสธ, คืน และประวัติ |
+| `frontend/src/pages/InventoryPage.tsx` | CRUD พัสดุ, upload/preview รูป, รายละเอียดสถานะและผู้ยืม |
 | `frontend/src/api/client.ts` | เรียก Inventory, Borrow และ Upload API |
-| `frontend/src/utils/image.ts` | ตรวจชนิด/ขนาด ย่อรูป และแสดง Data URL |
+| `frontend/src/api/types.ts` | type และ enum ที่ frontend ใช้ |
+| `frontend/src/utils/validation.ts` | validation ฟอร์มพัสดุและคำขอยืม |
+| `frontend/src/utils/image.ts` | ตรวจชนิด/ขนาดและ resize รูปก่อน upload |
+| `frontend/src/components/StatusBadge.tsx` | badge สภาพพัสดุ สถานะการยืม และสถานะคำขอ |
+| `frontend/src/components/ConfirmDialog.tsx` | confirm ลบพัสดุและคืนของ |
 
 ## Backend
 
 | ไฟล์ | หน้าที่ |
 | --- | --- |
-| `backend/src/app.ts` | Express entry และกำหนด JSON limit สำหรับ Base64 |
-| `backend/src/services/database.ts` | เปิด SQLite, สร้าง schema, CRUD และ transaction ยืม-คืน |
-| `backend/src/validation.ts` | ตรวจข้อมูลพัสดุ คำขอยืม และรูป Base64 |
-| `backend/src/utils/actionCode.ts` | ตรวจรหัสยืนยันจาก ACTION_CONFIRM_CODE แบบ constant-time |
-| `backend/src/controllers/upload.controller.ts` | แปลงไฟล์ภาพเป็น Base64 Data URL |
-| `backend/src/routes/*.routes.ts` | เส้นทาง Inventory, Borrow และ Upload |
-| `backend/src/config/env.ts` | PORT, CORS_ORIGIN และ DATABASE_PATH |
+| `backend/src/app.ts` | Express entry, health check และ mount routes |
+| `backend/src/routes/inventory.routes.ts` | `/api/inventory` |
+| `backend/src/routes/borrow.routes.ts` | `/api/borrow` และ action approve/reject/return |
+| `backend/src/routes/upload.routes.ts` | `/api/upload` และ multer memory upload |
+| `backend/src/controllers/*.controller.ts` | แปลง HTTP request/response และเรียก validation/service |
+| `backend/src/validation.ts` | validate หมายเลขพัสดุ ผู้ยืม กำหนดคืน และไฟล์ภาพ |
+| `backend/src/services/googleSheets.ts` | schema migration, CRUD, borrow transitions และ batch update สอง tabs |
+| `backend/src/services/googleDrive.ts` | upload รูปและตั้ง permission แบบ public link |
+| `backend/src/services/googleAuth.ts` | Service Account auth |
+| `backend/src/config/constants.ts` | ชื่อ tabs, headers, defaults และ image limits |
 
-## SQLite
+## Data Mapping
 
-### `inventory`
+### inventory
 
-ข้อมูลหลักของพัสดุและสถานะปัจจุบัน รูปเก็บใน `image_data`
+| Column | Field API |
+| --- | --- |
+| A `ลำดับ` | `sequence` |
+| B `id` | `id` |
+| C `หมายเลขพัสดุ` | `assetNumber` |
+| D `รายการ` | `itemName` |
+| E `สภาพการใช้งาน` | `condition` |
+| F `สถานะการยืม` | `borrowStatus` |
+| G `ผู้ยืมปัจจุบัน` | `currentBorrower` |
+| H `กำหนดคืน` | `dueDate` |
+| I `หมายเหตุ` | `note` |
+| J `รูปภาพ` | `imageUrl` |
 
-### `borrow`
+### borrow
 
-ประวัติการยืม หนึ่งแถวต่อหนึ่งรายการ หลายแถวใช้ `group_id` เดียวกันเพื่อแทนคำขอหนึ่งชุด
+| Column | Field API |
+| --- | --- |
+| A `ลำดับ` | `sequence` |
+| B `id` | `id` |
+| C `พัสดุ_id` | `inventoryId` |
+| D `หมายเลขพัสดุ` | `assetNumber` snapshot |
+| E `รายการ` | `itemName` snapshot |
+| F `ผู้ยืม` | `borrower` |
+| G `สถานะคำขอ` | `status` |
+| H `วันที่ขอยืม` | `requestedAt` |
+| I `วันที่อนุมัติ` | `approvedAt` |
+| J `กำหนดคืน` | `dueDate` |
+| K `วันที่คืนจริง` | `returnedAt` |
+| L `หมายเหตุ` | `note` |
 
-### `borrow_group`
-
-เก็บรูป Base64 หนึ่งรูปต่อหนึ่งชุด แล้ว join กลับมาเป็น `imageUrl` ตอนอ่านข้อมูล
-
-SQLite ใช้ WAL mode และทุก action ที่กระทบหลายรายการทำใน transaction เดียว
+`inventory` เป็น source of truth ของสถานะปัจจุบัน ส่วน `borrow` เป็นประวัติ ระบบเขียน row ที่เกี่ยวข้องของทั้งสอง tabs ด้วย `values.batchUpdate` ภายใน mutation queue เดียวกัน

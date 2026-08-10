@@ -1,7 +1,5 @@
 import type {
   BorrowActionResult,
-  BorrowBatchPayload,
-  BorrowBatchResult,
   BorrowFilters,
   BorrowPayload,
   BorrowRecord,
@@ -63,11 +61,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload)
     }),
-  deleteInventory: (id: string, actionCode: string) =>
-    request<void>(`/inventory/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      body: JSON.stringify({ actionCode })
-    }),
+  deleteInventory: (id: string) =>
+    request<void>(`/inventory/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   listBorrow: (filters?: BorrowFilters) => request<BorrowRecord[]>(borrowQuery(filters)),
   createBorrow: (payload: BorrowPayload) =>
@@ -75,40 +70,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
-  createBorrowBatch: (payload: BorrowBatchPayload) =>
-    request<BorrowBatchResult>("/borrow/batch", {
-      method: "POST",
-      body: JSON.stringify(payload)
-    }),
-  approveBorrow: (id: string, actionCode: string) =>
+  approveBorrow: (id: string) =>
     request<BorrowActionResult>(`/borrow/${encodeURIComponent(id)}/approve`, {
-      method: "PUT",
-      body: JSON.stringify({ actionCode })
+      method: "PUT"
     }),
-  rejectBorrow: (id: string, actionCode: string) =>
+  rejectBorrow: (id: string) =>
     request<BorrowActionResult>(`/borrow/${encodeURIComponent(id)}/reject`, {
-      method: "PUT",
-      body: JSON.stringify({ actionCode })
+      method: "PUT"
     }),
-  returnBorrow: (id: string, actionCode: string) =>
+  returnBorrow: (id: string) =>
     request<BorrowActionResult>(`/borrow/${encodeURIComponent(id)}/return`, {
-      method: "PUT",
-      body: JSON.stringify({ actionCode })
-    }),
-  approveBorrowGroup: (groupId: string, actionCode: string) =>
-    request<BorrowBatchResult>(`/borrow/groups/${encodeURIComponent(groupId)}/approve`, {
-      method: "PUT",
-      body: JSON.stringify({ actionCode })
-    }),
-  rejectBorrowGroup: (groupId: string, actionCode: string) =>
-    request<BorrowBatchResult>(`/borrow/groups/${encodeURIComponent(groupId)}/reject`, {
-      method: "PUT",
-      body: JSON.stringify({ actionCode })
-    }),
-  returnBorrowGroup: (groupId: string, actionCode: string) =>
-    request<BorrowBatchResult>(`/borrow/groups/${encodeURIComponent(groupId)}/return`, {
-      method: "PUT",
-      body: JSON.stringify({ actionCode })
+      method: "PUT"
     }),
 
   uploadImage: async (file: File) => {
@@ -118,6 +90,6 @@ export const api = {
       method: "POST",
       body: formData
     });
-    return parseResponse<{ url: string }>(response);
+    return parseResponse<{ fileId: string; url: string }>(response);
   }
 };
