@@ -65,15 +65,18 @@
 | --- | --- |
 | A `ลำดับ` | `sequence` |
 | B `id` | `id` |
-| C `พัสดุ_id` | `inventoryId` |
-| D `หมายเลขพัสดุ` | `assetNumber` snapshot |
-| E `รายการ` | `itemName` snapshot |
-| F `ผู้ยืม` | `borrower` |
-| G `สถานะคำขอ` | `status` |
-| H `วันที่ขอยืม` | `requestedAt` |
-| I `วันที่อนุมัติ` | `approvedAt` |
-| J `กำหนดคืน` | `dueDate` |
-| K `วันที่คืนจริง` | `returnedAt` |
-| L `หมายเหตุ` | `note` |
+| C `รหัสคำขอ` | `requestId` |
+| D `พัสดุ_id` | `inventoryId` |
+| E `หมายเลขพัสดุ` | `assetNumber` snapshot |
+| F `รายการ` | `itemName` snapshot |
+| G `ผู้ยืม` | `borrower` |
+| H `สถานะคำขอ` | `status` |
+| I `วันที่ขอยืม` | `requestedAt` |
+| J `วันที่อนุมัติ` | `approvedAt` |
+| K `กำหนดคืน` | `dueDate` |
+| L `วันที่คืนจริง` | `returnedAt` |
+| M `หมายเหตุ` | `note` |
 
 `inventory` เป็น source of truth ของสถานะปัจจุบัน ส่วน `borrow` เป็นประวัติ ระบบเขียน row ที่เกี่ยวข้องของทั้งสอง tabs ด้วย `values.batchUpdate` ภายใน mutation queue เดียวกัน
+
+ยืมได้หลายรายการในคำขอเดียว โดยเขียน **1 row ต่อ 1 พัสดุ** และให้ทุก row ใช้ `รหัสคำขอ` ร่วมกัน ทำให้ approve/reject/return ยังทำงานทีละชิ้นเหมือนเดิม ส่วน UI จะ group ตาม `รหัสคำขอ` เวลาแสดงประวัติ sheet borrow รุ่นเก่าที่ยังไม่มีคอลัมน์นี้จะถูก migrate อัตโนมัติ โดยถือว่าแต่ละ row เดิมเป็นคำขอของตัวเอง

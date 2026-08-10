@@ -48,6 +48,8 @@ export interface InventoryPayload {
 export interface BorrowRecord {
   sequence: number;
   id: string;
+  /** คำขอเดียวกันที่ยืมหลายรายการจะใช้ requestId ร่วมกัน */
+  requestId: string;
   inventoryId: string;
   assetNumber: string;
   itemName: string;
@@ -61,15 +63,15 @@ export interface BorrowRecord {
 }
 
 export interface BorrowPayload {
-  inventoryId: string;
+  inventoryIds: string[];
   borrower: string;
   dueDate?: string;
   note?: string;
 }
 
 export interface BorrowActionResult {
-  borrow: BorrowRecord;
-  inventory: InventoryItem;
+  borrows: BorrowRecord[];
+  inventories: InventoryItem[];
 }
 
 export interface BorrowFilters {

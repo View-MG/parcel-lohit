@@ -23,10 +23,11 @@ export const sheets = {
   },
   borrow: {
     title: "borrow",
-    lastColumn: "L",
+    lastColumn: "M",
     headers: [
       "ลำดับ",
       "id",
+      "รหัสคำขอ",
       "พัสดุ_id",
       "หมายเลขพัสดุ",
       "รายการ",
@@ -46,6 +47,9 @@ export const defaults = {
   inventoryBorrowStatus: inventoryBorrowStatuses[0],
   borrowRequestStatus: borrowRequestStatuses[0]
 } as const;
+
+/** จำนวนพัสดุสูงสุดที่ยืมได้ในคำขอเดียว */
+export const maxBorrowItems = 20;
 
 export const imageUpload = {
   maxBytes: 5 * 1024 * 1024,

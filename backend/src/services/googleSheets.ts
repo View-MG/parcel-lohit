@@ -161,6 +161,58 @@ const migrateInventorySheet = async (
   });
 };
 
+/**
+ * Sheet borrow รุ่นเดิมไม่มีคอลัมน์ "รหัสคำขอ" เพราะยืมได้ครั้งละ 1 รายการ
+ * แถวเดิมแต่ละแถวจึงถือเป็นคำขอของตัวเอง
+ */
+const migrateBorrowSheet = async (client: sheets_v4.Sheets, currentHeaders: string[]) => {
+  const requiredLegacyHeaders = ["id", "พัสดุ_id", "ผู้ยืม", "สถานะคำขอ"];
+  if (!requiredLegacyHeaders.every((header) => currentHeaders.includes(header))) {
+    throw new HttpError(
+      500,
+      "โครงสร้าง sheet borrow ไม่ตรงกับระบบ กรุณาสำรองข้อมูลและตรวจ header ก่อนใช้งาน"
+    );
+  }
+
+  const rows = await getRows(client, sheets.borrow.title, columnName(currentHeaders.length));
+  const value = (row: string[], header: string) => {
+    const index = currentHeaders.indexOf(header);
+    return index >= 0 ? row[index] ?? "" : "";
+  };
+
+  const migratedRows = rows
+    .filter((row) => row.some((cell) => cell.trim()))
+    .map((row, index) => {
+      const status = value(row, "สถานะคำขอ");
+      const id = value(row, "id") || randomUUID();
+      return [
+        Number(value(row, "ลำดับ")) || index + 1,
+        id,
+        value(row, "รหัสคำขอ") || id,
+        value(row, "พัสดุ_id"),
+        value(row, "หมายเลขพัสดุ"),
+        value(row, "รายการ"),
+        value(row, "ผู้ยืม"),
+        borrowRequestStatuses.includes(status as never) ? status : defaults.borrowRequestStatus,
+        value(row, "วันที่ขอยืม"),
+        value(row, "วันที่อนุมัติ"),
+        value(row, "กำหนดคืน"),
+        value(row, "วันที่คืนจริง"),
+        value(row, "หมายเหตุ")
+      ];
+    });
+
+  await client.spreadsheets.values.update({
+    spreadsheetId: requireSpreadsheetId(),
+    range: range(
+      sheets.borrow.title,
+      `A1:${sheets.borrow.lastColumn}${Math.max(migratedRows.length + 1, 1)}`
+    ),
+    valueInputOption: "USER_ENTERED",
+    requestBody: { values: [[...sheets.borrow.headers], ...migratedRows] }
+  });
+};
+
 const ensureSheet = async (
   client: sheets_v4.Sheets,
   schema: { title: string; headers: readonly string[] }
@@ -178,6 +230,11 @@ const ensureSheet = async (
 
   if (schema.title === sheets.inventory.title) {
     await migrateInventorySheet(client, currentHeaders);
+    return;
+  }
+
+  if (schema.title === sheets.borrow.title) {
+    await migrateBorrowSheet(client, currentHeaders);
     return;
   }
 
@@ -231,28 +288,31 @@ const toInventoryRow = (item: InventoryItem) => [
 ];
 
 const toBorrowRecord = (row: string[], rowNumber: number): BorrowRecord => {
-  const status = row[6] ?? "";
+  const status = row[7] ?? "";
+  const id = row[1] || String(rowNumber);
   return {
     sequence: asNumber(row[0]),
-    id: row[1] || String(rowNumber),
-    inventoryId: row[2] ?? "",
-    assetNumber: row[3] ?? "",
-    itemName: row[4] ?? "",
-    borrower: row[5] ?? "",
+    id,
+    requestId: row[2] || id,
+    inventoryId: row[3] ?? "",
+    assetNumber: row[4] ?? "",
+    itemName: row[5] ?? "",
+    borrower: row[6] ?? "",
     status: borrowRequestStatuses.includes(status as never)
       ? (status as BorrowRecord["status"])
       : defaults.borrowRequestStatus,
-    requestedAt: row[7] ?? "",
-    approvedAt: row[8] ?? "",
-    dueDate: row[9] ?? "",
-    returnedAt: row[10] ?? "",
-    note: row[11] ?? ""
+    requestedAt: row[8] ?? "",
+    approvedAt: row[9] ?? "",
+    dueDate: row[10] ?? "",
+    returnedAt: row[11] ?? "",
+    note: row[12] ?? ""
   };
 };
 
 const toBorrowRow = (borrow: BorrowRecord) => [
   borrow.sequence,
   borrow.id,
+  borrow.requestId,
   borrow.inventoryId,
   borrow.assetNumber,
   borrow.itemName,
@@ -424,7 +484,9 @@ export const listBorrowRecords = async (filters: BorrowFilters = {}): Promise<Bo
           item.itemName.toLowerCase().includes(keyword) ||
           item.borrower.toLowerCase().includes(keyword)
       )
-      .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+      .sort(
+        (a, b) => b.requestedAt.localeCompare(a.requestedAt) || a.sequence - b.sequence
+      );
   });
 
 export const createBorrowRequest = async (input: BorrowInput): Promise<BorrowActionResult> =>
@@ -434,56 +496,73 @@ export const createBorrowRequest = async (input: BorrowInput): Promise<BorrowAct
     await ensureSheet(client, sheets.borrow);
 
     const inventoryRows = await fetchInventory(client);
-    const inventoryMatch = findRow(inventoryRows, input.inventoryId);
-    if (!inventoryMatch) throw new HttpError(404, "ไม่พบพัสดุ");
-    if (inventoryMatch.item.borrowStatus !== "พร้อมใช้") {
-      throw new HttpError(409, `พัสดุชิ้นนี้อยู่ในสถานะ ${inventoryMatch.item.borrowStatus}`);
-    }
-    if (inventoryMatch.item.condition !== borrowableCondition) {
-      throw new HttpError(409, `พัสดุสภาพ ${inventoryMatch.item.condition} ไม่สามารถยืมได้`);
-    }
+    const matches = input.inventoryIds.map((id) => {
+      const match = findRow(inventoryRows, id);
+      if (!match) throw new HttpError(404, "ไม่พบพัสดุบางรายการ กรุณาโหลดข้อมูลใหม่");
+      return match;
+    });
+
+    const blocked = matches
+      .filter(
+        ({ item }) =>
+          item.borrowStatus !== "พร้อมใช้" || item.condition !== borrowableCondition
+      )
+      .map(({ item }) =>
+        item.borrowStatus !== "พร้อมใช้"
+          ? `${item.itemName} อยู่ในสถานะ ${item.borrowStatus}`
+          : `${item.itemName} สภาพ ${item.condition} ไม่สามารถยืมได้`
+      );
+    if (blocked.length) throw new HttpError(409, `ยืมไม่ได้: ${blocked.join(", ")}`);
 
     const borrowRows = await fetchBorrow(client);
-    const borrow: BorrowRecord = {
-      sequence: nextSequence(borrowRows.map(({ item }) => item)),
+    const requestId = randomUUID();
+    const requestedAt = new Date().toISOString();
+    const startSequence = nextSequence(borrowRows.map(({ item }) => item));
+    const startRowNumber = borrowRows.reduce((max, row) => Math.max(max, row.rowNumber), 1) + 1;
+
+    const borrows: BorrowRecord[] = matches.map(({ item }, index) => ({
+      sequence: startSequence + index,
       id: randomUUID(),
-      inventoryId: inventoryMatch.item.id,
-      assetNumber: inventoryMatch.item.assetNumber,
-      itemName: inventoryMatch.item.itemName,
+      requestId,
+      inventoryId: item.id,
+      assetNumber: item.assetNumber,
+      itemName: item.itemName,
       borrower: input.borrower,
       status: "รออนุมัติ",
-      requestedAt: new Date().toISOString(),
+      requestedAt,
       approvedAt: "",
       dueDate: input.dueDate ?? "",
       returnedAt: "",
       note: input.note ?? ""
-    };
-    const inventory: InventoryItem = {
-      ...inventoryMatch.item,
+    }));
+
+    const inventories: InventoryItem[] = matches.map(({ item }) => ({
+      ...item,
       borrowStatus: "รออนุมัติ",
-      currentBorrower: borrow.borrower,
-      dueDate: borrow.dueDate
-    };
-    const borrowRowNumber = borrowRows.reduce((max, row) => Math.max(max, row.rowNumber), 1) + 1;
+      currentBorrower: input.borrower,
+      dueDate: input.dueDate ?? ""
+    }));
+
+    const endRowNumber = startRowNumber + borrows.length - 1;
 
     await updateRowsTogether(client, [
       {
         range: range(
           sheets.borrow.title,
-          `A${borrowRowNumber}:${sheets.borrow.lastColumn}${borrowRowNumber}`
+          `A${startRowNumber}:${sheets.borrow.lastColumn}${endRowNumber}`
         ),
-        values: [toBorrowRow(borrow)]
+        values: borrows.map(toBorrowRow)
       },
-      {
+      ...inventories.map((inventory, index) => ({
         range: range(
           sheets.inventory.title,
-          `A${inventoryMatch.rowNumber}:${sheets.inventory.lastColumn}${inventoryMatch.rowNumber}`
+          `A${matches[index].rowNumber}:${sheets.inventory.lastColumn}${matches[index].rowNumber}`
         ),
         values: [toInventoryRow(inventory)]
-      }
+      }))
     ]);
 
-    return { borrow, inventory };
+    return { borrows, inventories };
   });
 
 type BorrowTransition = "approve" | "reject" | "return";
@@ -586,7 +665,7 @@ const transitionBorrow = async (
       }
     ]);
 
-    return { borrow, inventory };
+    return { borrows: [borrow], inventories: [inventory] };
   });
 
 export const approveBorrowRequest = (id: string) => transitionBorrow(id, "approve");

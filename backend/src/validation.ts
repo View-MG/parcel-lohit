@@ -1,4 +1,4 @@
-import { imageUpload } from "./config/constants";
+import { imageUpload, maxBorrowItems } from "./config/constants";
 import {
   inventoryConditions,
   type BorrowInput,
@@ -99,6 +99,17 @@ export const parseInventoryInput = (
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
 };
 
+/**
+ * รับได้ทั้ง inventoryIds (ยืมหลายรายการในคำขอเดียว) และ inventoryId เดิม
+ * เพื่อไม่ให้ client รุ่นเก่าพัง
+ */
+const readInventoryIds = (payload: Record<string, unknown>) => {
+  const many = readValue(payload, ["inventoryIds", "พัสดุ_id_list"]);
+  const raw = Array.isArray(many) ? many : [readValue(payload, ["inventoryId", "พัสดุ_id"])];
+  const ids = raw.map(toText).filter(Boolean);
+  return [...new Set(ids)];
+};
+
 export const parseBorrowInput = (payload: unknown): ParseResult<BorrowInput> => {
   const errors: FieldErrors = {};
 
@@ -106,12 +117,15 @@ export const parseBorrowInput = (payload: unknown): ParseResult<BorrowInput> => 
     return { ok: false, errors: { body: "ข้อมูลที่ส่งมาต้องเป็น object" } };
   }
 
-  const inventoryId = toText(readValue(payload, ["inventoryId", "พัสดุ_id"]));
+  const inventoryIds = readInventoryIds(payload);
   const borrower = toText(readValue(payload, ["borrower", "ผู้ยืม"]));
   const dueDate = toText(readValue(payload, ["dueDate", "กำหนดคืน"]));
   const note = toText(readValue(payload, ["note", "หมายเหตุ"]));
 
-  if (!inventoryId) errors.inventoryId = "ไม่พบรหัสพัสดุ";
+  if (!inventoryIds.length) errors.inventoryIds = "กรุณาเลือกพัสดุอย่างน้อย 1 รายการ";
+  else if (inventoryIds.length > maxBorrowItems) {
+    errors.inventoryIds = `ยืมได้ครั้งละไม่เกิน ${maxBorrowItems} รายการ`;
+  }
   if (!borrower) errors.borrower = "กรุณากรอกชื่อผู้ยืม";
 
   if (dueDate) {
@@ -124,7 +138,7 @@ export const parseBorrowInput = (payload: unknown): ParseResult<BorrowInput> => 
 
   return Object.keys(errors).length
     ? { ok: false, errors }
-    : { ok: true, value: { inventoryId, borrower, dueDate, note } };
+    : { ok: true, value: { inventoryIds, borrower, dueDate, note } };
 };
 
 export const validateImageFile = (file?: Express.Multer.File): ParseResult<Express.Multer.File> => {

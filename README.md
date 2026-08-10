@@ -70,10 +70,11 @@
 
 ### `borrow`
 
-เก็บคำขอและประวัติการยืม:
+เก็บคำขอและประวัติการยืม โดยยืมหลายรายการในคำขอเดียวได้ ระบบจะเขียน 1 row ต่อ 1 พัสดุ และให้ทุก row ในคำขอเดียวกันใช้ `รหัสคำขอ` ร่วมกัน:
 
 - ลำดับ
 - id
+- รหัสคำขอ
 - พัสดุ_id
 - หมายเลขพัสดุ
 - รายการ
@@ -373,6 +374,8 @@ PUT /api/borrow/:id/approve
 PUT /api/borrow/:id/reject
 PUT /api/borrow/:id/return
 ```
+
+`POST /api/borrow` รับ `{ inventoryIds: string[], borrower, dueDate?, note? }` (ยังรองรับ `inventoryId` เดี่ยวแบบเดิม) แล้วตอบกลับ `{ borrows: BorrowRecord[], inventories: InventoryItem[] }` ถ้ามีพัสดุชิ้นใดยืมไม่ได้ คำขอทั้งคำขอจะถูกปฏิเสธด้วย 409 โดยไม่เขียนอะไรลง sheet ส่วน approve/reject/return ยังทำทีละ row และตอบกลับ array ความยาว 1
 
 ### Upload
 

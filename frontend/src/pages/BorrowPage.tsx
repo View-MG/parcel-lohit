@@ -49,6 +49,40 @@ type InventoryImageFilter = "ทั้งหมด" | "มีรูป" | "ไ�
 
 const borrowableCondition = "ปกติ";
 const inventoryHasImage = (item: InventoryItem) => item.imageUrl.trim().length > 0;
+const canBorrow = (item: InventoryItem) =>
+  item.borrowStatus === "พร้อมใช้" && item.condition === borrowableCondition;
+
+interface BorrowGroup {
+  requestId: string;
+  borrower: string;
+  requestedAt: string;
+  dueDate: string;
+  note: string;
+  items: BorrowRecord[];
+}
+
+/** รวมแถวที่มาจากคำขอเดียวกันให้แสดงเป็นการ์ดเดียว โดยคงลำดับเดิมของรายการที่ส่งเข้ามา */
+const groupBorrows = (records: BorrowRecord[]): BorrowGroup[] => {
+  const groups = new Map<string, BorrowGroup>();
+
+  for (const record of records) {
+    const group = groups.get(record.requestId);
+    if (group) {
+      group.items.push(record);
+      continue;
+    }
+    groups.set(record.requestId, {
+      requestId: record.requestId,
+      borrower: record.borrower,
+      requestedAt: record.requestedAt,
+      dueDate: record.dueDate,
+      note: record.note,
+      items: [record]
+    });
+  }
+
+  return [...groups.values()];
+};
 
 export const BorrowPage = ({ notify }: BorrowPageProps) => {
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -60,7 +94,8 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
   const [assetStatus, setAssetStatus] = useState<BorrowStatusDisplay | "ทั้งหมด">("ทั้งหมด");
   const [assetImageFilter, setAssetImageFilter] = useState<InventoryImageFilter>("ทั้งหมด");
   const [historyStatus, setHistoryStatus] = useState<BorrowRequestStatus | "ทั้งหมด">("ทั้งหมด");
-  const [borrowTarget, setBorrowTarget] = useState<InventoryItem | null>(null);
+  const [borrowTargets, setBorrowTargets] = useState<InventoryItem[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [returnTarget, setReturnTarget] = useState<BorrowRecord | null>(null);
   const [form, setForm] = useState<BorrowFormState>(emptyBorrowForm);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -151,16 +186,27 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
     });
   }, [borrows, historyStatus, search]);
 
+  const historyGroups = useMemo(() => groupBorrows(filteredHistory), [filteredHistory]);
+
+  const selectableVisible = useMemo(() => filteredItems.filter(canBorrow), [filteredItems]);
+
+  const selectedItems = useMemo(
+    () => items.filter((item) => selectedIds.includes(item.id) && canBorrow(item)),
+    [items, selectedIds]
+  );
+
   const applyResult = (result: BorrowActionResult, isNew = false) => {
-    setItems((current) =>
-      current.map((item) => (item.id === result.inventory.id ? result.inventory : item))
-    );
+    const updatedItems = new Map(result.inventories.map((item) => [item.id, item]));
+    setItems((current) => current.map((item) => updatedItems.get(item.id) ?? item));
+
     setBorrows((current) => {
-      if (isNew) return [result.borrow, ...current];
-      const exists = current.some((borrow) => borrow.id === result.borrow.id);
-      return exists
-        ? current.map((borrow) => (borrow.id === result.borrow.id ? result.borrow : borrow))
-        : [result.borrow, ...current];
+      if (isNew) return [...result.borrows, ...current];
+      const updated = new Map(result.borrows.map((borrow) => [borrow.id, borrow]));
+      const merged = current.map((borrow) => updated.get(borrow.id) ?? borrow);
+      const added = result.borrows.filter(
+        (borrow) => !current.some((existing) => existing.id === borrow.id)
+      );
+      return added.length ? [...added, ...merged] : merged;
     });
   };
 
@@ -172,22 +218,36 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
     setErrors((current) => ({ ...current, [field]: "" }));
   };
 
-  const openBorrowForm = (item: InventoryItem) => {
-    setBorrowTarget(item);
+  const toggleSelected = (item: InventoryItem) => {
+    setSelectedIds((current) =>
+      current.includes(item.id)
+        ? current.filter((id) => id !== item.id)
+        : [...current, item.id]
+    );
+  };
+
+  const openBorrowForm = (targets: InventoryItem[]) => {
+    if (!targets.length) return;
+    setBorrowTargets(targets);
     setForm(emptyBorrowForm);
     setErrors({});
   };
 
   const closeBorrowForm = () => {
     if (submitting) return;
-    setBorrowTarget(null);
+    setBorrowTargets([]);
     setForm(emptyBorrowForm);
     setErrors({});
   };
 
+  const removeBorrowTarget = (id: string) => {
+    if (submitting) return;
+    setBorrowTargets((current) => current.filter((item) => item.id !== id));
+  };
+
   const handleBorrowSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!borrowTarget) return;
+    if (!borrowTargets.length) return;
 
     const nextErrors = validateBorrowForm(form);
     if (Object.keys(nextErrors).length) {
@@ -198,14 +258,17 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
     setSubmitting(true);
     try {
       const result = await api.createBorrow({
-        inventoryId: borrowTarget.id,
+        inventoryIds: borrowTargets.map((item) => item.id),
         borrower: form.borrower.trim(),
         dueDate: form.dueDate,
         note: form.note.trim()
       });
       applyResult(result, true);
-      notify("ส่งคำขอยืมแล้ว สถานะพัสดุเปลี่ยนเป็นรออนุมัติ");
-      setBorrowTarget(null);
+      notify(
+        `ส่งคำขอยืม ${result.borrows.length} รายการแล้ว สถานะพัสดุเปลี่ยนเป็นรออนุมัติ`
+      );
+      setBorrowTargets([]);
+      setSelectedIds([]);
       setForm(emptyBorrowForm);
       setErrors({});
     } catch (err) {
@@ -396,6 +459,31 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
               </FilterChip>
             </div>
           ) : null}
+
+          {view === "assets" && selectableVisible.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <p className="text-xs font-medium text-slate-500">
+                เลือกหลายรายการเพื่อยืมในคำขอเดียว
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedIds((current) => {
+                    const visibleIds = selectableVisible.map((item) => item.id);
+                    const allSelected = visibleIds.every((id) => current.includes(id));
+                    return allSelected
+                      ? current.filter((id) => !visibleIds.includes(id))
+                      : [...new Set([...current, ...visibleIds])];
+                  })
+                }
+                className="text-xs font-semibold text-slate-950 underline underline-offset-2"
+              >
+                {selectableVisible.every((item) => selectedIds.includes(item.id))
+                  ? "ล้างที่เลือกในหน้านี้"
+                  : `เลือกทั้งหมดที่แสดง (${selectableVisible.length})`}
+              </button>
+            </div>
+          ) : null}
         </div>
       </section>
 
@@ -419,6 +507,17 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                   className="grid min-w-0 gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-soft"
                 >
                   <div className="flex min-w-0 gap-3">
+                    {canBorrow(item) ? (
+                      <label className="flex shrink-0 cursor-pointer items-start pt-1">
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 rounded border-slate-300 accent-slate-950"
+                          checked={selectedIds.includes(item.id)}
+                          onChange={() => toggleSelected(item)}
+                          aria-label={`เลือก ${item.itemName} เพื่อยืมพร้อมรายการอื่น`}
+                        />
+                      </label>
+                    ) : null}
                     <div className="h-24 w-24 shrink-0 overflow-hidden rounded-md bg-slate-100">
                       {item.imageUrl ? (
                         <img
@@ -464,7 +563,7 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                     <div className="grid gap-2">
                       <button
                         type="button"
-                        onClick={() => openBorrowForm(item)}
+                        onClick={() => openBorrowForm([item])}
                         disabled={Boolean(unavailableReason)}
                         className="inline-flex h-12 items-center justify-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-500"
                       >
@@ -532,86 +631,133 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
             })}
           </section>
         )
-      ) : filteredHistory.length === 0 ? (
+      ) : historyGroups.length === 0 ? (
         <EmptyState label="ไม่พบประวัติการยืม" />
       ) : (
         <section className="grid gap-3">
-          {filteredHistory.map((borrow) => (
-            <article
-              key={borrow.id}
-              className="grid min-w-0 gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-soft"
-            >
-              <div className="flex min-w-0 items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="break-all text-xs font-semibold text-slate-500">
-                    {borrow.assetNumber}
-                  </p>
-                  <h2 className="mt-1 break-words text-base font-bold text-slate-950">
-                    {borrow.itemName}
-                  </h2>
-                </div>
-                <StatusBadge type="borrowRequest" value={borrow.status} />
-              </div>
+          {historyGroups.map((group) => {
+            const statuses = [...new Set(group.items.map((item) => item.status))];
 
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-3 border-t border-slate-100 pt-3 text-sm">
-                <div className="col-span-2">
-                  <dt className="text-slate-500">ผู้ยืม</dt>
-                  <dd className="mt-0.5 break-words font-semibold text-slate-900">
-                    {borrow.borrower}
-                  </dd>
+            return (
+              <article
+                key={group.requestId}
+                className="grid min-w-0 gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-soft"
+              >
+                <div className="flex min-w-0 items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500">
+                      {group.items.length} รายการ
+                    </p>
+                    <h2 className="mt-1 break-words text-base font-bold text-slate-950">
+                      {group.borrower}
+                    </h2>
+                  </div>
+                  {statuses.length === 1 ? (
+                    <StatusBadge type="borrowRequest" value={statuses[0]} />
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                      {statuses.length} สถานะ
+                    </span>
+                  )}
                 </div>
-                <div>
-                  <dt className="text-slate-500">วันที่ขอยืม</dt>
-                  <dd className="mt-0.5 font-medium text-slate-700">
-                    {formatDateTime(borrow.requestedAt)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">กำหนดคืน</dt>
-                  <dd className="mt-0.5 font-medium text-slate-700">
-                    {formatDate(borrow.dueDate)}
-                  </dd>
-                </div>
-                {borrow.approvedAt ? (
+
+                <ul className="grid gap-2 border-t border-slate-100 pt-3">
+                  {group.items.map((borrow) => (
+                    <li
+                      key={borrow.id}
+                      className="grid min-w-0 gap-1 rounded-md bg-slate-50 p-2.5"
+                    >
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="break-all text-xs font-semibold text-slate-500">
+                            {borrow.assetNumber}
+                          </p>
+                          <p className="break-words text-sm font-semibold text-slate-900">
+                            {borrow.itemName}
+                          </p>
+                        </div>
+                        <StatusBadge type="borrowRequest" value={borrow.status} />
+                      </div>
+                      {borrow.approvedAt || borrow.returnedAt ? (
+                        <p className="text-xs text-slate-500">
+                          {borrow.approvedAt
+                            ? `อนุมัติ ${formatDateTime(borrow.approvedAt)}`
+                            : ""}
+                          {borrow.approvedAt && borrow.returnedAt ? " · " : ""}
+                          {borrow.returnedAt
+                            ? `คืน ${formatDateTime(borrow.returnedAt)}`
+                            : ""}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-3 border-t border-slate-100 pt-3 text-sm">
                   <div>
-                    <dt className="text-slate-500">วันที่อนุมัติ</dt>
+                    <dt className="text-slate-500">วันที่ขอยืม</dt>
                     <dd className="mt-0.5 font-medium text-slate-700">
-                      {formatDateTime(borrow.approvedAt)}
+                      {formatDateTime(group.requestedAt)}
                     </dd>
                   </div>
-                ) : null}
-                {borrow.returnedAt ? (
                   <div>
-                    <dt className="text-slate-500">วันที่คืนจริง</dt>
+                    <dt className="text-slate-500">กำหนดคืน</dt>
                     <dd className="mt-0.5 font-medium text-slate-700">
-                      {formatDateTime(borrow.returnedAt)}
+                      {formatDate(group.dueDate)}
                     </dd>
                   </div>
-                ) : null}
-                {borrow.note ? (
-                  <div className="col-span-2">
-                    <dt className="text-slate-500">หมายเหตุ</dt>
-                    <dd className="mt-0.5 whitespace-pre-wrap break-words text-slate-700">
-                      {borrow.note}
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
-            </article>
-          ))}
+                  {group.note ? (
+                    <div className="col-span-2">
+                      <dt className="text-slate-500">หมายเหตุ</dt>
+                      <dd className="mt-0.5 whitespace-pre-wrap break-words text-slate-700">
+                        {group.note}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </article>
+            );
+          })}
         </section>
       )}
 
-      {borrowTarget ? (
+      {view === "assets" && selectedItems.length > 0 && borrowTargets.length === 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white p-3 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+          <div className="mx-auto flex max-w-3xl items-center gap-3">
+            <p className="min-w-0 flex-1 text-sm font-semibold text-slate-900">
+              เลือกแล้ว {selectedItems.length} รายการ
+            </p>
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="inline-flex h-11 items-center justify-center rounded-md border border-slate-300 px-3 text-sm font-semibold text-slate-700"
+            >
+              ล้าง
+            </button>
+            <button
+              type="button"
+              onClick={() => openBorrowForm(selectedItems)}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white"
+            >
+              <UserRound size={17} aria-hidden="true" />
+              ขอยืม {selectedItems.length} รายการ
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {borrowTargets.length > 0 ? (
         <div className="fixed inset-0 z-40 flex items-end bg-slate-950/45 p-3 sm:items-center sm:justify-center">
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white shadow-soft">
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white p-4">
               <div className="min-w-0">
-                <p className="break-all text-xs font-semibold text-slate-500">
-                  {borrowTarget.assetNumber}
+                <p className="text-xs font-semibold text-slate-500">
+                  {borrowTargets.length} รายการ
                 </p>
                 <h2 className="mt-1 break-words text-base font-bold text-slate-950">
-                  ขอยืม {borrowTarget.itemName}
+                  {borrowTargets.length === 1
+                    ? `ขอยืม ${borrowTargets[0].itemName}`
+                    : "ขอยืมพัสดุหลายรายการ"}
                 </h2>
               </div>
               <button
@@ -623,6 +769,34 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
+
+            <ul className="grid gap-2 border-b border-slate-200 p-4">
+              {borrowTargets.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex min-w-0 items-start gap-2 rounded-md bg-slate-50 p-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="break-all text-xs font-semibold text-slate-500">
+                      {item.assetNumber}
+                    </p>
+                    <p className="break-words text-sm font-semibold text-slate-900">
+                      {item.itemName}
+                    </p>
+                  </div>
+                  {borrowTargets.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => removeBorrowTarget(item.id)}
+                      className="icon-button h-8 w-8 shrink-0"
+                      aria-label={`นำ ${item.itemName} ออกจากคำขอ`}
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
 
             <form className="grid gap-4 p-4" onSubmit={handleBorrowSubmit}>
               <label className="grid gap-1.5">
@@ -647,6 +821,11 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                   onChange={(event) => updateField("dueDate", event.target.value)}
                 />
                 {errors.dueDate ? <span className="field-error">{errors.dueDate}</span> : null}
+                {borrowTargets.length > 1 ? (
+                  <span className="text-xs text-slate-500">
+                    ใช้กับทุกรายการในคำขอนี้
+                  </span>
+                ) : null}
               </label>
 
               <label className="grid gap-1.5">
@@ -659,6 +838,10 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                 />
               </label>
 
+              {errors.inventoryIds ? (
+                <p className="field-error">{errors.inventoryIds}</p>
+              ) : null}
+
               <button
                 type="submit"
                 disabled={submitting}
@@ -669,7 +852,9 @@ export const BorrowPage = ({ notify }: BorrowPageProps) => {
                 ) : (
                   <Check size={18} aria-hidden="true" />
                 )}
-                {submitting ? "กำลังส่งคำขอ" : "ยืนยันคำขอยืม"}
+                {submitting
+                  ? "กำลังส่งคำขอ"
+                  : `ยืนยันคำขอยืม ${borrowTargets.length} รายการ`}
               </button>
             </form>
           </div>

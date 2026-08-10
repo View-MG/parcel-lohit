@@ -36,7 +36,7 @@ export interface InventoryItem {
 }
 
 export interface BorrowInput {
-  inventoryId: string;
+  inventoryIds: string[];
   borrower: string;
   dueDate?: string;
   note?: string;
@@ -45,6 +45,7 @@ export interface BorrowInput {
 export interface BorrowRecord {
   sequence: number;
   id: string;
+  requestId: string;
   inventoryId: string;
   assetNumber: string;
   itemName: string;
@@ -58,8 +59,8 @@ export interface BorrowRecord {
 }
 
 export interface BorrowActionResult {
-  borrow: BorrowRecord;
-  inventory: InventoryItem;
+  borrows: BorrowRecord[];
+  inventories: InventoryItem[];
 }
 
 export interface BorrowFilters {
