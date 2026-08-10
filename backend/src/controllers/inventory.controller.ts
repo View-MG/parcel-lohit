@@ -4,7 +4,7 @@ import {
   deleteInventoryItem,
   listInventory,
   updateInventoryItem
-} from "../services/database";
+} from "../services/googleSheets";
 import { parseInventoryInput } from "../validation";
 import { asyncHandler, HttpError } from "../utils/http";
 import { requireActionCode } from "../utils/actionCode";

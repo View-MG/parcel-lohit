@@ -1,5 +1,45 @@
 import { borrowRequestStatuses, inventoryBorrowStatuses, inventoryConditions } from "../types";
 
+export const sheets = {
+  inventory: {
+    title: "inventory",
+    lastColumn: "J",
+    headers: [
+      "ลำดับ",
+      "id",
+      "หมายเลขพัสดุ",
+      "รายการ",
+      "สภาพการใช้งาน",
+      "สถานะการยืม",
+      "ผู้ยืมปัจจุบัน",
+      "กำหนดคืน",
+      "หมายเหตุ",
+      "รูปภาพ"
+    ]
+  },
+  borrow: {
+    title: "borrow",
+    lastColumn: "O",
+    headers: [
+      "ลำดับ",
+      "id",
+      "รหัสคำขอ",
+      "พัสดุ_id",
+      "หมายเลขพัสดุ",
+      "รายการ",
+      "จำนวน",
+      "ผู้ยืม",
+      "สถานะคำขอ",
+      "วันที่ขอยืม",
+      "วันที่อนุมัติ",
+      "กำหนดคืน",
+      "วันที่คืนจริง",
+      "หมายเหตุ",
+      "รูปภาพ"
+    ]
+  }
+} as const;
+
 export const defaults = {
   inventoryCondition: inventoryConditions[0],
   inventoryBorrowStatus: inventoryBorrowStatuses[0],
