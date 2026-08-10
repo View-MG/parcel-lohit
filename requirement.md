@@ -2,7 +2,7 @@
 
 ## เป้าหมาย
 
-ระบบต้องใช้ง่ายบนมือถือสำหรับผู้ใช้ที่ไม่ถนัดเทคโนโลยี และไม่พึ่งบริการ Google ภายนอก
+ระบบต้องใช้ง่ายบนมือถือสำหรับผู้ใช้ที่ไม่ถนัดเทคโนโลยี และเก็บข้อมูลบน Google Spreadsheet เพื่อให้เจ้าหน้าที่เปิดดูและแก้ไขข้อมูลตรงจาก Sheet ได้
 
 ## หน้าหลัก
 
@@ -12,20 +12,20 @@
 
 ## Data Store
 
-- ใช้ SQLite ไฟล์เดียวตาม `DATABASE_PATH`
-- ตาราง `inventory` เป็นแหล่งข้อมูลสถานะปัจจุบัน
-- ตาราง `borrow` เป็นประวัติและใช้ `group_id` รวมหลายรายการเป็นหนึ่งคำขอ
-- ตาราง `borrow_group` เก็บรูป Base64 เพียงหนึ่งชุดต่อคำขอ
-- action ที่แก้หลาย record ต้องอยู่ใน SQLite transaction เดียว
-- ใช้ WAL mode เพื่อให้การอ่านและเขียนข้อมูลเหมาะกับเว็บแอป
+- ใช้ Google Spreadsheet เดียว 2 tabs ตาม `SPREADSHEET_ID`
+- tab `inventory` เป็นแหล่งข้อมูลสถานะปัจจุบัน
+- tab `borrow` เป็นประวัติและใช้ `รหัสคำขอ` รวมหลายรายการเป็นหนึ่งคำขอ
+- Google Sheets ไม่มี transaction ระบบจึงจัดคิว mutation ทีละงาน และเขียนทั้งสอง tabs ด้วย `values.batchUpdate` ครั้งเดียว
+- ถ้ามีพัสดุชิ้นใดในคำขอยืมไม่ได้ ต้องไม่เขียนอะไรลง sheet เลย
 
 ## รูปภาพ
 
 - รับ JPEG, PNG และ WebP ไม่เกิน 5 MB
 - Frontend ย่อภาพก่อนส่ง
-- Backend แปลงเป็น Base64 Data URL
-- บันทึก Base64 ใน SQLite โดยตรง
-- หนึ่งคำขอยืมใช้รูปเดียวครอบคลุมทุกรายการ
+- Backend อัปโหลดขึ้น Google Drive แล้วบันทึกเฉพาะลิงก์ลง sheet
+- ห้ามเก็บ Base64 ลง cell เพราะ Google Sheets จำกัด 50,000 ตัวอักษรต่อ cell
+- Drive upload ต้องใช้ OAuth ในนามผู้ใช้จริง เพราะ service account ไม่มี storage quota
+- หนึ่งคำขอยืมใช้รูปเดียวครอบคลุมทุกรายการ (เก็บลิงก์เดียวกันในทุก row ของคำขอ)
 
 ## Flow ยืม-คืน
 
@@ -48,6 +48,6 @@
 ## Deployment
 
 - Node.js 22.13 ขึ้นไป
-- Backend ต้องมี persistent disk
-- สำรองข้อมูลด้วยการหยุด backend แล้วคัดลอกไฟล์ SQLite
-- ไม่ต้องใช้ Google OAuth, Service Account, Google Sheets หรือ Google Drive
+- Backend ไม่ต้องมี persistent disk เพราะข้อมูลอยู่บน Google
+- สำรองข้อมูลด้วยการ duplicate Spreadsheet
+- ต้องตั้งค่า Service Account (Sheets), OAuth refresh token (Drive upload) และแชร์ Spreadsheet/โฟลเดอร์ Drive ให้บัญชีที่ใช้

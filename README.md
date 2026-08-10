@@ -1,6 +1,6 @@
 # ระบบครุภัณฑ์และยืม-คืนพัสดุ
 
-เว็บแอปสำหรับจัดการครุภัณฑ์ ทำรายการยืมหลายอย่างในครั้งเดียว อนุมัติ ปฏิเสธ และรับคืนเป็นชุด โดยใช้ SQLite เป็นฐานข้อมูลไฟล์เดียว รูปภาพถูกแปลงเป็น Base64 และบันทึกในฐานข้อมูลโดยตรง จึงไม่ต้องใช้ Google Sheets, Google Drive, OAuth หรือ Service Account
+เว็บแอปสำหรับจัดการครุภัณฑ์ ทำรายการยืมหลายอย่างในครั้งเดียว อนุมัติ ปฏิเสธ และรับคืนเป็นชุด โดยเก็บข้อมูลบน Google Spreadsheet (2 tabs) และเก็บรูปบน Google Drive เจ้าหน้าที่จึงเปิดดูหรือแก้ไขข้อมูลจาก Sheet ได้โดยตรง
 
 ## ฟีเจอร์หลัก
 
@@ -10,14 +10,14 @@
 - แนบรูปประกอบ 1 รูปต่อการยืมหนึ่งครั้ง
 - อนุมัติ ปฏิเสธ และรับคืนพร้อมกันทั้งชุด
 - เพิ่ม แก้ไข ลบ และค้นหาพัสดุ
-- เก็บข้อมูลและรูปทั้งหมดใน `backend/data/parcel-lohit.db`
+- เก็บข้อมูลบน Google Spreadsheet และรูปบน Google Drive
 
 ## เทคโนโลยี
 
 - Frontend: React, Vite, Tailwind CSS
 - Backend: Express, TypeScript
-- Database: SQLite ผ่าน `node:sqlite`
-- Image storage: Base64 ในคอลัมน์ `image_data` ของ SQLite
+- Database: Google Sheets ผ่าน `googleapis`
+- Image storage: Google Drive (เก็บเฉพาะลิงก์ลง sheet)
 
 ## ความต้องการของระบบ
 
@@ -32,16 +32,33 @@ Copy-Item backend\.env.example backend\.env
 Copy-Item frontend\.env.example frontend\.env
 ```
 
-ค่า backend ที่จำเป็นมีเพียง:
+ค่า backend ที่จำเป็น:
 
 ```env
 PORT=4000
 CORS_ORIGIN=http://localhost:5173
-DATABASE_PATH=data/parcel-lohit.db
 ACTION_CONFIRM_CODE=เปลี่ยนเป็นรหัสลับของผู้ดูแล
+
+SPREADSHEET_ID=ค่าระหว่าง /d/ กับ /edit ใน URL ของ Spreadsheet
+DRIVE_FOLDER_ID=ค่าหลัง /folders/ ใน URL ของโฟลเดอร์ Drive
+GOOGLE_CREDENTIALS_PATH=credentials.json
+
+GOOGLE_OAUTH_CLIENT_ID=...
+GOOGLE_OAUTH_CLIENT_SECRET=...
+GOOGLE_OAUTH_REFRESH_TOKEN=...
 ```
 
-ไม่ต้องตั้งค่า `SPREADSHEET_ID`, `DRIVE_FOLDER_ID`, `GOOGLE_CREDENTIALS_PATH` และไม่ต้องใช้ `credentials.json` อีกต่อไป
+### ตั้งค่า Google
+
+1. สร้าง Service Account ใน Google Cloud Console เปิดใช้ Google Sheets API และ Google Drive API แล้วดาวน์โหลด key มาวางที่ `backend/credentials.json` (ไฟล์นี้อยู่ใน `.gitignore` ห้าม commit)
+2. แชร์ Spreadsheet ให้อีเมลของ Service Account เป็น Editor
+3. Drive upload ต้องใช้ OAuth ในนามผู้ใช้จริง เพราะ service account ไม่มี storage quota ให้สร้าง OAuth client (ประเภท Desktop) แล้วรัน:
+
+```powershell
+pnpm --dir backend run get-refresh-token
+```
+
+นำ refresh token ที่ได้ไปใส่ `GOOGLE_OAUTH_REFRESH_TOKEN`
 
 `ACTION_CONFIRM_CODE` เป็นรหัสส่วนกลางที่ backend ใช้ตรวจสอบก่อนอนุมัติทั้งชุด ปฏิเสธทั้งชุด รับคืนทั้งชุด หรือลบพัสดุ ห้ามใส่รหัสจริงไว้ในไฟล์ที่ commit ขึ้น Git และควรใช้รหัสที่เดายาก
 
@@ -59,49 +76,47 @@ pnpm run dev:frontend
 
 จากนั้นเปิด `http://localhost:5173`
 
-SQLite และตารางที่จำเป็นจะถูกสร้างอัตโนมัติเมื่อ backend เริ่มทำงานครั้งแรก
+tab `inventory` และ `borrow` พร้อม header จะถูกสร้างอัตโนมัติเมื่อ backend เริ่มทำงานครั้งแรก ถ้า sheet เดิมมี header ไม่ตรง ระบบจะ migrate ให้เองโดยอ่านค่าตามชื่อคอลัมน์
 
-## โครงสร้างฐานข้อมูล
+## โครงสร้าง Spreadsheet
 
 ### `inventory`
 
-เก็บข้อมูลพัสดุ สภาพ สถานะ ผู้ยืมปัจจุบัน กำหนดคืน หมายเหตุ และรูป Base64
+ลำดับ, id, หมายเลขพัสดุ, รายการ, สภาพการใช้งาน, สถานะการยืม, ผู้ยืมปัจจุบัน, กำหนดคืน, หมายเหตุ, รูปภาพ
+
+เป็น source of truth ของสถานะปัจจุบัน
 
 ### `borrow`
 
-เก็บประวัติการยืมแต่ละรายการ โดยรายการที่ยืมพร้อมกันจะใช้ `group_id` เดียวกัน แต่ละแถวมีจำนวน สถานะ และ snapshot ชื่อพัสดุ
+ลำดับ, id, รหัสคำขอ, พัสดุ_id, หมายเลขพัสดุ, รายการ, จำนวน, ผู้ยืม, สถานะคำขอ, วันที่ขอยืม, วันที่อนุมัติ, กำหนดคืน, วันที่คืนจริง, หมายเหตุ, รูปภาพ
 
-### `borrow_group`
+1 row = 1 พัสดุ รายการที่ยืมพร้อมกันจะใช้ `รหัสคำขอ` เดียวกัน และเก็บลิงก์รูปเดียวกันไว้ทุก row ของคำขอนั้น
 
-เก็บรูป Base64 เพียงหนึ่งชุดต่อการยืมหนึ่งครั้ง เพื่อไม่ให้รูปเดียวถูกบันทึกซ้ำเมื่อยืมหลายรายการ
+Google Sheets ไม่มี transaction ระบบจึงจัดคิว mutation ทีละงาน และเขียน row ของทั้งสอง tabs ด้วย `values.batchUpdate` ครั้งเดียว ถ้ามีพัสดุชิ้นใดในคำขอยืมไม่ได้ จะไม่เขียนอะไรลง sheet เลย
 
 ## การจัดเก็บรูป
 
-Frontend จะย่อรูปไม่เกินประมาณ 1280px ก่อนส่ง Backend ตรวจชนิดและขนาดไฟล์ แล้วแปลงเป็น Data URL รูปแบบ:
+Frontend จะย่อรูปไม่เกินประมาณ 1280px ก่อนส่ง Backend ตรวจชนิดและขนาดไฟล์ แล้วอัปโหลดขึ้นโฟลเดอร์ Drive ตาม `DRIVE_FOLDER_ID` ตั้งสิทธิ์ให้อ่านได้ แล้วบันทึกเฉพาะลิงก์ลง sheet
 
-```text
-data:image/jpeg;base64,...
-```
+รองรับ JPEG, PNG และ WebP ขนาดไฟล์ต้นฉบับไม่เกิน 5 MB
 
-รองรับ JPEG, PNG และ WebP ขนาดไฟล์ต้นฉบับไม่เกิน 5 MB รูป Base64 ใช้พื้นที่มากกว่าไฟล์ภาพปกติประมาณหนึ่งในสาม จึงควรถ่ายด้วยความละเอียดที่จำเป็นเท่านั้น
+เหตุที่ไม่เก็บ Base64 ลง sheet: cell ของ Google Sheets เก็บได้สูงสุด 50,000 ตัวอักษร ขณะที่รูป 5 MB แปลงเป็น Base64 แล้วยาวราว 6.8 ล้านตัวอักษร
 
 ## สำรองข้อมูล
 
-1. หยุด backend
-2. คัดลอกไฟล์ `backend/data/parcel-lohit.db` ไปเก็บไว้ในที่ปลอดภัย
-3. เมื่อต้องการกู้คืน ให้นำไฟล์สำรองกลับมาวางที่เดิมก่อนเริ่ม backend
+1. เปิด Spreadsheet แล้วใช้ File > Make a copy เพื่อเก็บสำเนาไว้
+2. รูปภาพอยู่ในโฟลเดอร์ Drive ตาม `DRIVE_FOLDER_ID` สำรองแยกได้ตามต้องการ
+3. เมื่อต้องการกู้คืน ให้ชี้ `SPREADSHEET_ID` ไปที่สำเนาที่สำรองไว้
 
-ถ้าเปลี่ยน `DATABASE_PATH` ให้สำรองไฟล์ตาม path ที่ตั้งไว้แทน
+## นำเข้าข้อมูลจาก CSV
 
-## ข้อมูลเดิมจาก Google Sheets
-
-ระบบใหม่ไม่เรียก Google API หากมีไฟล์ `inventory.csv` ที่ root ของโปรเจกต์ ให้นำเข้าด้วยคำสั่ง:
+หากมีไฟล์ `inventory.csv` ที่ root ของโปรเจกต์ ให้นำเข้าด้วยคำสั่ง:
 
 ```powershell
 pnpm --dir backend run import:inventory -- ../inventory.csv
 ```
 
-Importer จะ upsert ตาม `id` จึงรันซ้ำได้โดยไม่สร้างรายการซ้ำ และจะพยายามดาวน์โหลดรูปจากลิงก์สาธารณะเดิมมาเก็บเป็น Base64 หากดาวน์โหลดไม่ได้จะเก็บลิงก์เดิมไว้แทน
+Importer จะ upsert ตาม `id` จึงรันซ้ำได้โดยไม่สร้างรายการซ้ำ คอลัมน์ `รูปภาพ` จะถูกเก็บเป็นลิงก์ตามที่อยู่ใน CSV และถ้า `ลำดับ` ชนกับพัสดุตัวอื่น ระบบจะเลื่อนไปใช้เลขถัดไปให้เอง
 
 ## API
 
@@ -128,4 +143,6 @@ POST /api/upload
 
 ## การ deploy
 
-ต้องใช้เครื่องหรือบริการที่มี persistent disk เพราะ SQLite เป็นไฟล์ในเครื่อง ไม่ควร deploy backend บนระบบที่ล้าง filesystem ทุกครั้งที่ restart หากใช้ Docker หรือ VM ให้ mount volume ไปยังโฟลเดอร์ `backend/data`
+ข้อมูลอยู่บน Google ทั้งหมด backend จึงไม่ต้องมี persistent disk และ deploy บนระบบที่ล้าง filesystem ทุกครั้งที่ restart ได้ สิ่งที่ต้องเตรียมให้ครบคือ `credentials.json` และค่า env ทุกตัว โดยเฉพาะ `SPREADSHEET_ID`, `DRIVE_FOLDER_ID` และ `GOOGLE_OAUTH_*` มิฉะนั้น backend จะตอบ 500 ตอนเรียกใช้งาน
+
+`POST /api/borrow/batch` รับ `{ items: [{ inventoryId, quantity }], borrower, dueDate?, note?, imageUrl? }` ส่วน `POST /api/borrow` ยังรับคำขอทีละชิ้นแบบเดิม การอนุมัติ/ปฏิเสธ/คืนทำได้ทั้งราย row (`/:id/...`) และทั้งชุด (`/groups/:groupId/...`)

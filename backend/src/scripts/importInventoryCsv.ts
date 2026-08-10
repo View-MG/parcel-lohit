@@ -4,7 +4,7 @@ import {
   inventoryConditions,
   type InventoryItem
 } from "../types";
-import { checkpointDatabase, importInventoryItems } from "../services/database";
+import { importInventoryItems } from "../services/googleSheets";
 
 const parseCsv = (content: string): string[][] => {
   const rows: string[][] = [];
@@ -45,43 +45,6 @@ const parseCsv = (content: string): string[][] => {
   return rows;
 };
 
-const driveFileId = (value: string) => {
-  const pathMatch = value.match(/drive\.google\.com\/file\/d\/([^/?#]+)/);
-  if (pathMatch?.[1]) return pathMatch[1];
-  try {
-    const url = new URL(value);
-    if (url.hostname.endsWith("drive.google.com")) return url.searchParams.get("id") ?? "";
-  } catch {
-    return "";
-  }
-  return "";
-};
-
-const toDownloadUrl = (value: string) => {
-  const fileId = driveFileId(value);
-  return fileId
-    ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w1600`
-    : value;
-};
-
-const toBase64Image = async (value: string) => {
-  const source = value.trim();
-  if (!source || source.startsWith("data:image/")) return source;
-
-  const response = await fetch(toDownloadUrl(source), {
-    signal: AbortSignal.timeout(20_000)
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-  const mimeType = response.headers.get("content-type")?.split(";")[0] ?? "";
-  if (!(["image/jpeg", "image/png", "image/webp"] as string[]).includes(mimeType)) {
-    throw new Error(`ชนิดไฟล์ ${mimeType || "unknown"}`);
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > 5 * 1024 * 1024) throw new Error("รูปใหญ่เกิน 5 MB");
-  return `data:${mimeType};base64,${buffer.toString("base64")}`;
-};
 
 const concurrencyMap = async <T, R>(
   values: T[],
@@ -111,7 +74,6 @@ const read = (row: string[], name: string) => {
 };
 
 const skippedRows: number[] = [];
-const imageFailures: Array<{ sequence: number; message: string }> = [];
 const sourceItems = rows
   .map((row, index) => ({ row, csvRow: index + 2 }))
   .filter(({ row, csvRow }) => {
@@ -126,18 +88,6 @@ const main = async () => {
     const sequence = Number.isInteger(rawSequence) && rawSequence > 0 ? rawSequence : index + 1;
     const rawCondition = read(row, "สภาพการใช้งาน");
     const imageUrl = read(row, "รูปภาพ");
-    let imageData = imageUrl;
-
-    if (imageUrl) {
-      try {
-        imageData = await toBase64Image(imageUrl);
-      } catch (error) {
-        imageFailures.push({
-          sequence,
-          message: error instanceof Error ? error.message : "ดาวน์โหลดไม่สำเร็จ"
-        });
-      }
-    }
 
     return {
       sequence,
@@ -153,23 +103,13 @@ const main = async () => {
       currentBorrower: read(row, "ผู้ยืมปัจจุบัน"),
       dueDate: read(row, "กำหนดคืน"),
       note: read(row, "หมายเหตุ"),
-      imageUrl: imageData
+      imageUrl
     } satisfies InventoryItem;
   });
 
-  const result = importInventoryItems(items);
-  checkpointDatabase();
+  const result = await importInventoryItems(items);
   console.log(`นำเข้า inventory สำเร็จ: เพิ่ม ${result.inserted}, อัปเดต ${result.updated}`);
   console.log(`ข้ามแถวที่ไม่มีข้อมูลพัสดุ: ${skippedRows.length}`);
-  console.log(`รูปที่แปลงเป็น Base64 ไม่สำเร็จและเก็บลิงก์เดิมไว้: ${imageFailures.length}`);
-  if (imageFailures.length) {
-    console.log(
-      `ลำดับรูปที่ไม่สำเร็จ: ${imageFailures
-        .slice(0, 30)
-        .map((failure) => failure.sequence)
-        .join(", ")}${imageFailures.length > 30 ? ", ..." : ""}`
-    );
-  }
 };
 
 void main().catch((error) => {

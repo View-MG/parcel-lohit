@@ -9,7 +9,7 @@ import {
   rejectBorrowGroup,
   returnBorrowGroup,
   returnBorrowedItem
-} from "../services/database";
+} from "../services/googleSheets";
 import {
   borrowRequestStatuses,
   type BorrowFilters,
