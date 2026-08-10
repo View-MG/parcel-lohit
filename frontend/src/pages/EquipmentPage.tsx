@@ -7,7 +7,7 @@ import {
   UserRound
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../api/client";
+import { loadInventory, peekInventory } from "../api/cache";
 import type { InventoryItem } from "../api/types";
 import { FilterChip } from "../components/FilterChip";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
@@ -27,22 +27,28 @@ interface EquipmentPageProps {
 type ImageFilter = "ทั้งหมด" | "มีรูป" | "ไม่มีรูป";
 
 export const EquipmentPage = ({ onBorrow }: EquipmentPageProps) => {
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<InventoryItem[]>(() => peekInventory() ?? []);
+  const [loading, setLoading] = useState(() => peekInventory() === null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<BorrowStatusDisplay | "ทั้งหมด">("ทั้งหมด");
   const [imageFilter, setImageFilter] = useState<ImageFilter>("ทั้งหมด");
 
-  const loadItems = useCallback(async () => {
-    setLoading(true);
+  const loadItems = useCallback(async (force = false) => {
+    const cached = peekInventory();
+    if (cached) setItems(cached);
+    // มีข้อมูลเก่าอยู่แล้วให้แสดงต่อไประหว่างโหลด ไม่ต้องขึ้น spinner เต็มหน้า
+    setLoading(!cached);
+    setRefreshing(Boolean(cached) && force);
     setError("");
     try {
-      setItems(await api.listInventory());
+      setItems(await loadInventory(force));
     } catch (err) {
       setError(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -52,17 +58,20 @@ export const EquipmentPage = ({ onBorrow }: EquipmentPageProps) => {
 
   const filteredItems = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    return items.filter((item) => {
-      const hasImage = Boolean(item.imageUrl.trim());
-      return (
-        (!keyword ||
-          item.itemName.toLowerCase().includes(keyword) ||
-          item.assetNumber.toLowerCase().includes(keyword) ||
-          item.currentBorrower.toLowerCase().includes(keyword)) &&
-        (status === "ทั้งหมด" || displayBorrowStatus(item) === status) &&
-        (imageFilter === "ทั้งหมด" || (imageFilter === "มีรูป" ? hasImage : !hasImage))
-      );
-    });
+    return items
+      .filter((item) => {
+        const hasImage = Boolean(item.imageUrl.trim());
+        return (
+          (!keyword ||
+            item.itemName.toLowerCase().includes(keyword) ||
+            item.assetNumber.toLowerCase().includes(keyword) ||
+            item.currentBorrower.toLowerCase().includes(keyword)) &&
+          (status === "ทั้งหมด" || displayBorrowStatus(item) === status) &&
+          (imageFilter === "ทั้งหมด" || (imageFilter === "มีรูป" ? hasImage : !hasImage))
+        );
+      })
+      // ของที่เพิ่มล่าสุดมี sequence สูงสุด จึงเรียงมากไปน้อยเพื่อให้ของใหม่ขึ้นก่อน
+      .sort((a, b) => b.sequence - a.sequence);
   }, [imageFilter, items, search, status]);
 
   const statusCounts = useMemo(() => {
@@ -89,7 +98,11 @@ export const EquipmentPage = ({ onBorrow }: EquipmentPageProps) => {
           </p>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-[1fr_190px_48px]">
+        <p className="mt-3 text-xs font-medium text-slate-500">
+          ระบบจำข้อมูลไว้เพื่อให้เปิดเร็วขึ้น หาของไม่เจอ? กด Reload
+        </p>
+
+        <div className="mt-1 grid gap-2 sm:grid-cols-[1fr_190px_48px]">
           <div className="relative min-w-0">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -121,11 +134,17 @@ export const EquipmentPage = ({ onBorrow }: EquipmentPageProps) => {
           </select>
           <button
             type="button"
-            onClick={() => void loadItems()}
-            className="icon-button h-12 w-full sm:w-12"
+            onClick={() => void loadItems(true)}
+            disabled={refreshing}
+            className="icon-button h-12 w-full disabled:opacity-60 sm:w-12"
             aria-label="โหลดข้อมูลใหม่"
+            title="โหลดข้อมูลใหม่"
           >
-            <RefreshCw size={18} aria-hidden="true" />
+            <RefreshCw
+              size={18}
+              className={refreshing ? "animate-spin" : undefined}
+              aria-hidden="true"
+            />
           </button>
         </div>
 

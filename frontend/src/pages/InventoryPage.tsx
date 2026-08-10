@@ -12,6 +12,7 @@ import {
   X
 } from "lucide-react";
 import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { loadInventory, peekInventory } from "../api/cache";
 import { api, ApiError } from "../api/client";
 import {
   inventoryCategories,
@@ -49,8 +50,9 @@ type InventoryImageFilter = "ทั้งหมด" | "มีรูป" | "ไ�
 const inventoryHasImage = (item: InventoryItem) => item.imageUrl.trim().length > 0;
 
 export const InventoryPage = ({ notify }: InventoryPageProps) => {
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<InventoryItem[]>(() => peekInventory() ?? []);
+  const [loading, setLoading] = useState(() => peekInventory() === null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -74,15 +76,19 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
     };
   }, [imagePreview]);
 
-  const loadItems = useCallback(async () => {
-    setLoading(true);
+  const loadItems = useCallback(async (force = false) => {
+    const cached = peekInventory();
+    if (cached) setItems(cached);
+    setLoading(!cached);
+    setRefreshing(Boolean(cached) && force);
     setError("");
     try {
-      setItems(await api.listInventory());
+      setItems(await loadInventory(force));
     } catch (err) {
       setError(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -447,13 +453,22 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
             </div>
             <button
               type="button"
-              onClick={loadItems}
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700"
+              onClick={() => void loadItems(true)}
+              disabled={refreshing}
+              className="inline-flex h-12 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 disabled:opacity-60"
             >
-              <RefreshCw size={16} aria-hidden="true" />
+              <RefreshCw
+                size={16}
+                className={refreshing ? "animate-spin" : undefined}
+                aria-hidden="true"
+              />
               โหลดใหม่
             </button>
           </div>
+
+          <p className="mt-2 text-xs font-medium text-slate-500">
+            ระบบจำข้อมูลไว้เพื่อให้เปิดเร็วขึ้น หาของไม่เจอ? กด Reload
+          </p>
 
           <div className="flex flex-wrap gap-2">
             <FilterChip
@@ -502,7 +517,7 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
         {loading ? (
           <LoadingState />
         ) : error ? (
-          <ErrorState message={error} onRetry={loadItems} />
+          <ErrorState message={error} onRetry={() => void loadItems(true)} />
         ) : filteredItems.length === 0 ? (
           <EmptyState label={items.length === 0 ? "ยังไม่มีพัสดุ" : "ไม่พบพัสดุตามเงื่อนไข"} />
         ) : (
@@ -532,7 +547,6 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                     <p className="break-all text-xs font-semibold text-slate-500">{item.assetNumber}</p>
                     <h3 className="mt-2 break-words text-base font-bold text-slate-950">{item.itemName}</h3>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(item)} />
                       <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(item)} />
                       <StatusBadge type="condition" value={item.condition} />
                     </div>
@@ -616,7 +630,6 @@ export const InventoryPage = ({ notify }: InventoryPageProps) => {
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-slate-500">สถานะการยืม</span>
-                  <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(detailTarget)} />
                   <StatusBadge type="inventoryBorrow" value={displayBorrowStatus(detailTarget)} />
                 </div>
                 {detailTarget.currentBorrower ? (
